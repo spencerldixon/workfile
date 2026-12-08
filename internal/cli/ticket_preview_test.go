@@ -7,6 +7,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"workfile/internal/workfile"
 )
@@ -17,7 +18,7 @@ func previewDetail() workfile.Detail {
 	}}}
 }
 
-func TestTicketPreviewCommentPanelsFollowNesting(t *testing.T) {
+func TestTicketPreviewPanelsMatchAndCommentsFollowNesting(t *testing.T) {
 	for _, width := range []int{40, 60} {
 		const bg = "\x1b[48;5;236m"
 		p := ticketPreview{t: newTheme(true, ""), panelTheme: newTheme(true, "48;5;236"), width: width, showComments: true}
@@ -26,7 +27,7 @@ func TestTicketPreviewCommentPanelsFollowNesting(t *testing.T) {
 		rendered := p.sections(p.ticketBody(&ticketRead{detail: &detail}), width)
 		plain := ansi.Strip(rendered)
 		for _, want := range []string{
-			"    Alice", "    Root comment",
+			"    Description", "    Description text", "    Alice", "    Root comment",
 			"       󰑀 Bob", "         Reply comment",
 			"          󰑀 Charlie", "            Nested comment",
 		} {
@@ -34,7 +35,7 @@ func TestTicketPreviewCommentPanelsFollowNesting(t *testing.T) {
 				t.Fatalf("missing %q at width %d:\n%s", want, width, plain)
 			}
 		}
-		for _, name := range []string{"Alice", "Bob", "Charlie"} {
+		for _, name := range []string{"Description", "Description text", "Alice", "Bob", "Charlie"} {
 			for _, line := range strings.Split(rendered, "\n") {
 				if strings.Contains(line, name) && (!strings.Contains(line, bg) || ansi.StringWidth(line) != width) {
 					t.Fatalf("missing full-width background for %s: %q", name, line)
@@ -45,6 +46,9 @@ func TestTicketPreviewCommentPanelsFollowNesting(t *testing.T) {
 		for i, line := range lines {
 			if ansi.StringWidth(line) > width {
 				t.Fatalf("%d-column preview overflowed: %q", width, line)
+			}
+			if strings.Contains(line, "Comments (3)") && (lines[i-1] != "" || !strings.Contains(lines[i-2], bg) || strings.Contains(plain, "─")) {
+				t.Fatalf("expected one unshaded row between the description panel and comments at width %d", width)
 			}
 			if strings.Contains(line, "Alice") && (!strings.Contains(lines[i-1], bg) || strings.TrimSpace(ansi.Strip(lines[i-1])) != "") {
 				t.Fatalf("missing shaded padding above comment at width %d", width)
@@ -77,6 +81,41 @@ func TestTicketPreviewPlainAndColour(t *testing.T) {
 			}
 			if strings.Contains(rendered, "48;") {
 				t.Fatal("invented a background without a terminal reply")
+			}
+		}
+	}
+}
+
+func TestTicketDescriptionDistinguishesLinksAndCode(t *testing.T) {
+	const url = "https://example.com/guide"
+	detail := workfile.Detail{Body: []workfile.Block{
+		{Kind: workfile.BlockParagraph, Quoted: true, Spans: []workfile.Span{{Text: "Guide", Link: url, Bold: true}, {Text: " and "}, {Text: "wf check", Code: true}}},
+		{Kind: workfile.BlockCode, Spans: []workfile.Span{{Text: "wf status"}}},
+	}}
+	for _, width := range []int{40, 60} {
+		p := ticketPreview{v: view{color: true}, t: newTheme(true, ""), panelTheme: newTheme(true, "48;5;236"), width: width}
+		render := func() string { return p.sections(p.ticketBody(&ticketRead{detail: &detail}), width) }
+		coloured := render()
+		withoutPanelResets := strings.ReplaceAll(coloured, "\x1b[0m\x1b[48;5;236m", "\x1b[m")
+		for _, want := range []string{
+			terminalLink(lipgloss.NewStyle().Bold(true).Underline(true).UnderlineSpaces(true).Foreground(lipgloss.ANSIColor(6)).Render("Guide"), url),
+			lipgloss.NewStyle().Foreground(lipgloss.ANSIColor(5)).Render("wf check"),
+			lipgloss.NewStyle().Foreground(lipgloss.ANSIColor(5)).Render("wf status"),
+		} {
+			if !strings.Contains(withoutPanelResets, want) {
+				t.Fatalf("missing style %q at width %d: %q", want, width, coloured)
+			}
+		}
+		p.v.color, p.t, p.panelTheme = false, newTheme(false, ""), newTheme(false, "")
+		plain := render()
+		if strings.Contains(plain, "\x1b") || !strings.Contains(plain, url) || !strings.Contains(plain, "wf check") || !strings.Contains(plain, "wf status") {
+			t.Fatalf("plain description lost link or code: %q", plain)
+		}
+		for _, text := range []string{coloured, plain} {
+			for _, line := range strings.Split(text, "\n") {
+				if ansi.StringWidth(line) > width {
+					t.Fatalf("description overflowed at width %d: %q", width, line)
+				}
 			}
 		}
 	}

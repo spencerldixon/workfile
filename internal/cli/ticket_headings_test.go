@@ -47,7 +47,7 @@ func TestTicketHeadingRequestsMatchNestedAndQuotedWidths(t *testing.T) {
 	quoted.Quoted = true
 	detail := workfile.Detail{Body: []workfile.Block{previewHeading("Body heading", 1), previewHeading("Body heading", 1), quoted}, Comments: []workfile.Comment{{Replies: []workfile.Comment{{Body: []workfile.Block{previewHeading("Reply heading", 3)}}}}}}
 	requests := p.headingRequests(detail)
-	if len(requests) != 3 || requests[0].width != 56 || requests[1].width != 54 || requests[2].width != 49 {
+	if len(requests) != 3 || requests[0].width != 54 || requests[1].width != 52 || requests[2].width != 49 {
 		t.Fatalf("requests do not match preview layout: %+v", requests)
 	}
 	detail.Body = nil

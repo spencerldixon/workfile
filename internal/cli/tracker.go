@@ -49,7 +49,6 @@ func tracker(ctx context.Context, e env) (int, error) {
 	if interactive {
 		m := newTrackerModel(ctx, e)
 		m.gfx = detectGraphics()
-		m.tagPalette = queryTicketPalette()
 		final, err := runSyncTUI(ctx, v, m)
 		if err != nil && ctx.Err() == nil {
 			return 2, err

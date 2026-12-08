@@ -68,11 +68,10 @@ func (m *trackerModel) previewLines() []string {
 	}
 	main := strings.Split(m.pane.View(), "\n")
 	if right > 0 {
-		divider := m.t.dim("│")
 		side := strings.Split(m.side.View(), "\n")
 		for i, line := range side {
 			if i < len(main) {
-				main[i] = m.t.onPanel(main[i], left) + divider + line
+				main[i] = m.t.onPanel(main[i], left) + " " + line
 			}
 		}
 	}

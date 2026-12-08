@@ -104,7 +104,10 @@ without colour:
 Action checks cover a sample of up to 12 active tickets, with at most two
 background checks at once. Unchecked work stays unknown; press `n` to check
 more. Rich descriptions, comments and images load on selection, not for the
-whole board.
+whole board. The ticket reader shows the description and comments in separate
+panels, with status colours matching the list. The heading and its trailing
+space stay visible while you scroll. Description links are underlined, and
+code is shown in a distinct colour.
 
 Tracker’s Inbox follows your assigned tickets and authored PRs, including PRs
 without a ticket. It links PRs by the ticket key in the title or branch, or by a

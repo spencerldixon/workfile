@@ -26,15 +26,23 @@ func (m *trackerModel) fill(top bool) {
 	case m.onTicket:
 		height = max(1, m.height-trackerHeaderRows-trackerFooterRows)
 		header := ticketLines([]ticketBlock{heading}, left, ticketIndent)
-		if right == 0 && len(header) > 0 {
-			header = append(header, m.t.dim(strings.Repeat("─", left)))
+		bodyLines := ticketLines(body, left, trackerInset)
+		if len(header) > 0 {
+			// Move the section gap into the pinned heading so it stays on scroll.
+			header = append(header[1:], "")
+			if right == 0 {
+				header = append(header, m.t.dim(strings.Repeat("─", left)))
+			}
+			if len(bodyLines) > 0 {
+				bodyLines = bodyLines[1:]
+			}
 		}
 		// On very short terminals, leave room to scroll through the rest of
 		// the heading as part of the ticket.
 		pinned := min(len(header), max(0, height-2))
 		m.readerHeader = header[:pinned]
 		height -= pinned
-		lines = append(header[pinned:], ticketLines(body, left, trackerInset)...)
+		lines = append(header[pinned:], bodyLines...)
 		if right == 0 {
 			right = left
 		}

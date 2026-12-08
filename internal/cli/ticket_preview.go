@@ -20,7 +20,6 @@ type ticketPreview struct {
 	v              view
 	t              theme
 	panelTheme     theme
-	tagPalette     ticketTagPalette
 	width          int
 	tracker        bool
 	now            time.Time
@@ -41,22 +40,20 @@ func (m *trackerModel) ticketContent() (heading ticketBlock, body, policy []tick
 		right = left
 	}
 	var statusIcon string
-	var statusColour lipgloss.ANSIColor
+	var statusStyle lipgloss.Style
 	if preview.t.color {
-		icon, style := m.statusSignal(item, lipgloss.NewStyle())
-		statusIcon = icon
-		if icon == "→" {
+		statusIcon, statusStyle = m.statusSignal(item, lipgloss.NewStyle())
+		if statusIcon == "→" {
 			statusIcon = "\uf06e"
 		}
-		statusColour, _ = style.GetForeground().(lipgloss.ANSIColor)
 	}
-	return ticketBlock{lines: preview.identity(item, statusIcon, statusColour)}, preview.ticketBody(r), panelBlocks(m.paneFor(r, right).sections())
+	return ticketBlock{lines: preview.identity(item, statusIcon, statusStyle)}, preview.ticketBody(r), panelBlocks(m.paneFor(r, right).sections())
 }
 
 func (m *trackerModel) previewRenderer() ticketPreview {
 	width, _ := m.columns()
 	return ticketPreview{
-		v: m.v, t: m.t, panelTheme: m.panelTheme, tagPalette: m.tagPalette, width: width, tracker: true, now: m.now(),
+		v: m.v, t: m.t, panelTheme: m.panelTheme, width: width, tracker: true, now: m.now(),
 		showComments: m.e.tracker.ShowComments(), images: m.images, titles: m.titles, headings: m.headings,
 	}
 }
@@ -110,27 +107,27 @@ func (p ticketPreview) ticketBody(r *ticketRead) []ticketBlock {
 	if len(r.detail.Body) == 0 {
 		body = append(body, p.t.dim("No description."))
 	} else {
-		body = append(body, p.blocks(r.detail.Body, p.textWidth())...)
+		body = append(body, p.blocks(r.detail.Body, p.bodyPanelWidth()-4)...)
 	}
-	blocks := []ticketBlock{{lines: body}}
+	panel := strings.Split(p.panelTheme.panel(strings.Join(body, "\n"), p.bodyPanelWidth()), "\n")
+	if p.panelTheme.bg == "" {
+		// Without shading, the outer padding would look like extra section gaps.
+		panel = panel[1 : len(panel)-1]
+	}
+	blocks := []ticketBlock{{lines: panel}}
 	if p.showComments {
-		comments := p.comments(*r.detail)
-		if len(r.detail.Comments) > 0 {
-			divider := p.t.dim(strings.Repeat("─", p.textWidth()))
-			comments[0].lines = append([]string{divider, ""}, comments[0].lines...)
-		}
-		blocks = append(blocks, comments...)
+		blocks = append(blocks, p.comments(*r.detail)...)
 	}
 	return blocks
 }
 
-func (p ticketPreview) identity(item ticketItem, statusIcon string, statusColour lipgloss.ANSIColor) []string {
+func (p ticketPreview) identity(item ticketItem, statusIcon string, statusStyle lipgloss.Style) []string {
 	width := p.textWidth()
 	key := p.t.bold(p.v.link(clean(item.Key), item.URL))
 	metadata := []ticketMetadata{
-		{item.Type, "\uf02d", 4},
-		{item.Status, statusIcon, statusColour},
-		{assigneeName(item.Listing), "\uf007", 6},
+		{item.Type, "\uf02d", lipgloss.NewStyle()},
+		{item.Status, statusIcon, statusStyle},
+		{assigneeName(item.Listing), "\uf007", lipgloss.NewStyle()},
 	}
 	lines := p.metadataLines(key, metadata)
 	if !p.v.hyperlinks() {
@@ -145,7 +142,7 @@ func (p ticketPreview) identity(item ticketItem, statusIcon string, statusColour
 
 type ticketMetadata struct {
 	value, icon string
-	fill        lipgloss.ANSIColor
+	style       lipgloss.Style
 }
 
 func (p ticketPreview) metadataLines(key string, metadata []ticketMetadata) []string {
@@ -163,17 +160,12 @@ func (p ticketPreview) metadataLines(key string, metadata []ticketMetadata) []st
 	var lines []string
 	for _, meta := range metadata {
 		if value := strings.TrimSpace(clean(meta.value)); value != "" {
-			body := ansi.Truncate(meta.icon+" "+value, width-2, "…")
-			fill := meta.fill
-			if fill == 0 {
-				fill = 8 // Neutral status
-			}
-			tag := p.metadataTag(body, fill)
-			if ansi.StringWidth(line)+ansi.StringWidth(tag)+2 > width {
+			text := meta.style.Render(ansi.Truncate(meta.icon+" "+value, width, "…"))
+			if ansi.StringWidth(line)+ansi.StringWidth(text)+2 > width {
 				lines = append(lines, line)
-				line = tag
+				line = text
 			} else {
-				line += "  " + tag
+				line += "  " + text
 			}
 		}
 	}
@@ -210,12 +202,12 @@ func (p ticketPreview) block(b workfile.Block, width int) []string {
 	case workfile.BlockList:
 		lead := indent + strings.Repeat("  ", min(b.Level, 4))
 		marker := clean(b.Marker) + " "
-		return fit(p.spans(b.Spans), lead+marker, lead+strings.Repeat(" ", runewidth.StringWidth(marker)), width)
+		return fit(p.spans(b.Spans, false), lead+marker, lead+strings.Repeat(" ", runewidth.StringWidth(marker)), width)
 	case workfile.BlockCode:
 		var lines []string
 		code := ansi.Hardwrap(p.plainLines(b.Spans), max(4, width-len(indent)-2), true)
 		for _, line := range strings.Split(code, "\n") {
-			lines = append(lines, indent+"  "+p.t.accent(line))
+			lines = append(lines, indent+"  "+p.t.render(line, previewCodeStyle))
 		}
 		return lines
 	case workfile.BlockTable:
@@ -240,11 +232,7 @@ func (p ticketPreview) block(b workfile.Block, width int) []string {
 		}
 		return fit(p.t.dim(strings.TrimSpace("[image] "+clean(b.Name))), indent, indent, width)
 	}
-	text := p.spans(b.Spans)
-	if b.Quoted {
-		text = p.t.dim(p.plain(b.Spans))
-	}
-	return fit(text, indent, indent, width)
+	return fit(p.spans(b.Spans, b.Quoted), indent, indent, width)
 }
 
 func (p ticketPreview) plain(spans []workfile.Span) string {
@@ -262,37 +250,47 @@ func (p ticketPreview) plainLines(spans []workfile.Span) string {
 	}
 	return out.String()
 }
-func (p ticketPreview) spans(spans []workfile.Span) string {
+func (p ticketPreview) spans(spans []workfile.Span, faint bool) string {
 	var out strings.Builder
 	for _, span := range spans {
 		for i, part := range strings.Split(span.Text, "\n") {
 			if i > 0 {
 				out.WriteByte('\n')
 			}
-			out.WriteString(p.span(span, part))
+			out.WriteString(p.span(span, part, faint))
 		}
 	}
 	return out.String()
 }
-func (p ticketPreview) span(s workfile.Span, text string) string {
+func previewCodeStyle(st lipgloss.Style) lipgloss.Style {
+	return st.Foreground(lipgloss.ANSIColor(5))
+}
+
+func (p ticketPreview) span(s workfile.Span, text string, faint bool) string {
+	text = clean(text)
 	if text == "" {
 		return ""
 	}
-	styled := clean(text)
-	if s.Link != "" {
-		styled = p.v.link(text, s.Link)
-		if !p.v.hyperlinks() && clean(s.Link) != styled {
-			styled += " (" + clean(s.Link) + ")"
+	label := text
+	linked := p.v.canLink(s.Link)
+	if s.Link != "" && !p.v.hyperlinks() && clean(s.Link) != text {
+		label += " (" + clean(s.Link) + ")"
+	}
+	label = p.t.render(label, func(st lipgloss.Style) lipgloss.Style {
+		st = st.Bold(s.Bold).Italic(s.Italic).Faint(faint && !linked && !s.Code)
+		if s.Code {
+			st = previewCodeStyle(st)
 		}
+		if linked {
+			st = st.Underline(true).UnderlineSpaces(true)
+			if !s.Code {
+				st = st.Foreground(lipgloss.ANSIColor(6))
+			}
+		}
+		return st
+	})
+	if linked {
+		return terminalLink(label, s.Link)
 	}
-	if s.Code {
-		styled = p.t.accent(styled)
-	}
-	if s.Italic {
-		styled = p.t.render(styled, func(st lipgloss.Style) lipgloss.Style { return st.Italic(true) })
-	}
-	if s.Bold {
-		styled = p.t.bold(styled)
-	}
-	return styled
+	return label
 }

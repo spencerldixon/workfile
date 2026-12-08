@@ -194,9 +194,9 @@ func (p workfilePane) where() []string {
 func (p workfilePane) stageCaption() string {
 	switch flowTone(*p.assessment) {
 	case green:
-		return p.t.mark(workfile.ReadyToMove) + " Can move on"
+		return p.t.good("✓") + " Can move on"
 	case red:
-		return p.t.mark(workfile.NeedsMe) + " Blocked"
+		return p.t.bad("✗") + " Blocked"
 	}
 	return ""
 }

@@ -96,7 +96,6 @@ type trackerModel struct {
 	boardTheme                            theme
 	boardSelectedTheme                    theme
 	panelTheme                            theme
-	tagPalette                            ticketTagPalette
 	tabFocus                              bool // up from the top card focuses the view tabs
 	headings                              map[ticketHeading]*ticketPicture
 	headingTried                          map[ticketHeading]bool

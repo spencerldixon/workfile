@@ -330,10 +330,14 @@ combines with view filters and search. It does not fetch another listing.
 
 ### Ticket details and next actions
 
-The reader shows the ticket heading directly below the view tabs. It stays in
-view as you scroll the description and comments.
+The reader shows the ticket heading directly below the view tabs. The heading
+and the blank row below it stay in view as you scroll. Ticket type, status and assignee are shown without badges.
+Status uses the same colours as the list: red for blockers, amber for waiting
+or unavailable checks, and green when ready to move. The description and
+comments use separate panels with a blank row between sections. Links are
+underlined in cyan. Inline code and code blocks are magenta in colour mode.
 Comments show newest first unless threaded; replies stay under their parent.
-On wide terminals, a thin divider separates the ticket and Workfile panes.
+On wide terminals, a space separates the ticket and Workfile panes.
 Scroll over either pane with the mouse or trackpad. In the reader, Down and
 Page Down continue into Workfile when you reach the end of the ticket. Press
 `w` to switch panes directly at any width. The Workfile pane shows the

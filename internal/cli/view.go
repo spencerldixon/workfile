@@ -62,10 +62,22 @@ func (v view) paint(code, text string) string {
 
 func (v view) link(text, target string) string {
 	text = clean(text)
-	u, err := url.Parse(target)
-	if !v.hyperlinks() || err != nil || u.Scheme != "https" || u.Host == "" || clean(target) != target {
+	if !v.canLink(target) {
 		return text
 	}
+	return terminalLink(text, target)
+}
+
+func (v view) canLink(target string) bool {
+	if !v.hyperlinks() || target == "" {
+		return false
+	}
+	u, err := url.Parse(target)
+	return err == nil && u.Scheme == "https" && u.Host != "" && clean(target) == target
+}
+
+// terminalLink wraps already styled text. The caller must validate the target.
+func terminalLink(text, target string) string {
 	return "\x1b]8;;" + target + "\x1b\\" + text + "\x1b]8;;\x1b\\"
 }
 

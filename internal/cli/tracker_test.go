@@ -458,7 +458,8 @@ func TestTrackerUseBothColumnsOnWideTerminals(t *testing.T) {
 	f := trackerSource()
 	f.details["APP-1"] = workfile.Detail{Key: "APP-1", Body: para(strings.Repeat("A long description goes on. ", 200))}
 	d := driveTracker(t, f, 160, 30)
-	d.wants("A long description", "Next action", trackerInset+"│"+trackerInset)
+	d.wants("A long description", "Next action")
+	d.refuses("│")
 	narrow := driveTracker(t, f, 90, 30)
 	narrow.refuses("A long description")
 }

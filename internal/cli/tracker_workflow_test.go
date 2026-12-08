@@ -123,9 +123,9 @@ func workflowCase(tone string) (workfile.Policy, workfile.Assessment) {
 }
 
 func TestWorkfileDiagramColoursCurrentStageAndSaysWhy(t *testing.T) {
-	for tone, captions := range map[string][2]string{
-		green: {"󰄬 Can move on", "✓ Can move on"},
-		red:   {"󰅖 Blocked", "✗ Blocked"},
+	for tone, caption := range map[string]string{
+		green: "✓ Can move on",
+		red:   "✗ Blocked",
 	} {
 		policy, assessment := workflowCase(tone)
 		pane := workfilePane{policy: policy, assessment: &assessment, width: 60, t: newTheme(true, ""), v: view{color: true}}
@@ -136,12 +136,12 @@ func TestWorkfileDiagramColoursCurrentStageAndSaysWhy(t *testing.T) {
 		if strings.Contains(text, "[Doing]") {
 			t.Fatal("coloured output kept the plain marker")
 		}
-		if !strings.Contains(ansi.Strip(text), captions[0]) {
-			t.Fatalf("missing the shared status icon and caption %q", captions[0])
+		if !strings.Contains(ansi.Strip(text), caption) {
+			t.Fatalf("missing workflow caption %q", caption)
 		}
 		pane.t, pane.v.color = newTheme(false, ""), false
-		if plain := strings.Join(pane.where(), "\n"); !strings.Contains(plain, captions[1]) || strings.Contains(plain, "\x1b") {
-			t.Fatalf("missing the plain status icon and caption %q:\n%s", captions[1], plain)
+		if plain := strings.Join(pane.where(), "\n"); !strings.Contains(plain, caption) || strings.Contains(plain, "\x1b") {
+			t.Fatalf("missing the plain status icon and caption %q:\n%s", caption, plain)
 		}
 	}
 }

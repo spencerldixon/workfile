@@ -41,7 +41,7 @@ func countComments(comments []workfile.Comment) int {
 	return n
 }
 
-func (p ticketPreview) commentPanelWidth() int {
+func (p ticketPreview) bodyPanelWidth() int {
 	if p.tracker {
 		return p.textWidth()
 	}
@@ -50,7 +50,7 @@ func (p ticketPreview) commentPanelWidth() int {
 
 func (p ticketPreview) commentSize(depth int) (indent, width int) {
 	// The panel uses two cells of padding on either side of its content.
-	width = p.commentPanelWidth() - 4
+	width = p.bodyPanelWidth() - 4
 	if depth == 0 {
 		return 0, width
 	}
@@ -86,7 +86,7 @@ func (p ticketPreview) appendComment(blocks []ticketBlock, c workfile.Comment, d
 		}
 		lines[i] = prefix + line
 	}
-	panelWidth := p.commentPanelWidth() - indent
+	panelWidth := p.bodyPanelWidth() - indent
 	panel := strings.Split(p.panelTheme.panel(strings.Join(lines, "\n"), panelWidth), "\n")
 	lead := strings.Repeat(" ", indent)
 	for i := range panel {

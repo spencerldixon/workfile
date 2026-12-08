@@ -29,14 +29,12 @@ func TestTrackerSelectiveHighlightsKeepChromeUnfilled(t *testing.T) {
 		t.Fatalf("active tab should use bold accent text: %q", tab)
 	}
 	background := regexp.MustCompile(`\x1b\[(?:[0-9;]*;)?(?:4[0-8]|10[0-7])(?:;[0-9;]*)?m`)
-	metadataTag := regexp.MustCompile(`[^\n]*`)
 	for _, key := range []string{"down", "tab", "down", "tab", "right"} {
 		d.press(key)
 		if background.MatchString(d.m.navigation()) || highlighted.MatchString(d.m.navigation()) {
 			t.Fatal("panel background reached tracker chrome")
 		}
-		body := metadataTag.ReplaceAllString(d.m.pane.View(), "")
-		if highlighted.MatchString(body) || highlighted.MatchString(d.m.side.View()) {
+		if highlighted.MatchString(d.m.pane.View()) || highlighted.MatchString(d.m.side.View()) {
 			t.Fatal("content panes must not inherit title highlights")
 		}
 	}

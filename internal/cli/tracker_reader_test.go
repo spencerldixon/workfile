@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -53,7 +54,7 @@ func TestTrackerReaderFitsPlainAndScrollsToComments(t *testing.T) {
 				t.Fatal("page down did not move toward the comments")
 			}
 		}
-		d.wants("────", "Comments (1)", "Keep the ordering the same.")
+		d.wants("Comments (1)", "Keep the ordering the same.")
 		d.refuses("\x1b")
 		d.check()
 		d.press("esc")
@@ -68,11 +69,15 @@ func TestTrackerBoardReaderPinsMetadataAndKeepsWorkfileInView(t *testing.T) {
 	d.press("enter")
 	d.wants("\uf02d Story", "To Do", "\uf007 Alice", "Next action")
 	header := strings.Join(d.m.readerHeader, "\n")
-	first, _, _ := strings.Cut(d.screen(), "\n")
-	if !strings.HasPrefix(ansi.Strip(first), ticketIndent+"Board") ||
-		!strings.Contains(ansi.Strip(header), "\n"+ticketIndent+d.m.current) {
-		t.Fatal("first view and ticket key should share the same inset")
+	rows := strings.Split(ansi.Strip(d.screen()), "\n")
+	if !strings.HasPrefix(rows[0], ticketIndent+"Board") ||
+		!strings.HasPrefix(rows[trackerHeaderRows], ticketIndent+d.m.current) {
+		t.Fatal("the ticket key should start directly beneath the navigation divider")
 	}
+	if !strings.HasSuffix(header, "\n") {
+		t.Fatal("the blank row after the title should be pinned")
+	}
+	d.refuses("│")
 	d.press("down", "down", "down")
 	if header != strings.Join(d.m.readerHeader, "\n") || d.m.side.YOffset() != 0 {
 		t.Fatal("scrolling the ticket moved the identity or Workfile")
@@ -84,27 +89,28 @@ func TestTrackerBoardReaderPinsMetadataAndKeepsWorkfileInView(t *testing.T) {
 	d.wants("Board", "▌")
 }
 
-func TestTrackerReaderStatusUsesListColoursInRoundedTags(t *testing.T) {
+func TestTrackerReaderMetadataUsesOnlyForegroundStatusColours(t *testing.T) {
 	d := colourTickets(t, trackerSource(), 140, 30)
 	d.m.overview = false
-	d.m.tagPalette = ticketTagPalette{0: 0.01, 15: 0.99, 1: 0.08, 2: 0.44}
 	d.press("enter")
 	for _, tc := range []struct {
 		icon   string
 		colour lipgloss.ANSIColor
-		ink    lipgloss.ANSIColor
 		checks []workfile.Check
+		err    error
 	}{
-		{"󰄬", 2, 0, nil},
-		{"󰅖", 1, 15, []workfile.Check{{Outcome: "fail"}}},
+		{"󰄬", 2, nil, nil},
+		{"󰅖", 1, []workfile.Check{{Outcome: "fail"}}, nil},
+		{"󰋼", 3, nil, errors.New("unavailable")},
 	} {
 		read := d.m.ticketReads.byKey[d.m.current]
 		read.policy = &workfile.Assessment{Routes: []workfile.RouteAssessment{{To: "doing", Checks: tc.checks}}}
+		read.policyErr = tc.err
 		d.m.fill(false)
 		header := strings.Join(d.m.readerHeader, "\n")
-		status := d.m.t.roundedTag(tc.icon+" To Do", tc.colour, tc.ink)
-		if !strings.Contains(header, status) {
-			t.Fatalf("expected rounded tags with the matching status colour and contrasting text: %q", header)
+		status := lipgloss.NewStyle().Foreground(tc.colour).Render(tc.icon + " To Do")
+		if !strings.Contains(header, "\uf02d Story  "+status+"  \uf007 Alice") || strings.ContainsAny(header, "") {
+			t.Fatalf("expected only the status to be coloured, without pill backgrounds: %q", header)
 		}
 	}
 }

@@ -48,7 +48,7 @@ func (p ticketPreview) headingRequests(d workfile.Detail) []ticketHeading {
 			requests = append(requests, heading)
 		}
 	}
-	add(d.Body, p.textWidth())
+	add(d.Body, p.bodyPanelWidth()-4)
 	var comments func([]workfile.Comment, int)
 	comments = func(all []workfile.Comment, depth int) {
 		_, width := p.commentSize(depth)
