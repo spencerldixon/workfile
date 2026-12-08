@@ -28,6 +28,20 @@ func (m *trackerModel) boardPaint(state workfile.AttentionState, text string) st
 	return attentionStyle(state, lipgloss.NewStyle().Faint(true)).Render(text)
 }
 
+func boardPRNumber(id string, records []workfile.Record) string {
+	number := workfile.PRLabel(id)
+	matches := 0
+	for _, record := range records {
+		if workfile.PRLabel(record.ID) == number {
+			matches++
+		}
+	}
+	if matches == 1 {
+		return number
+	}
+	return id
+}
+
 // boardPRTags fits complete tags on one row and reserves room for the overflow count.
 func (m *trackerModel) boardPRTags(records []workfile.Record, actions []workfile.WorkAction, width int) string {
 	var tags []string
@@ -53,17 +67,7 @@ func (m *trackerModel) boardPRTags(records []workfile.Record, actions []workfile
 			break
 		}
 		if ansi.StringWidth(id) > idRoom {
-			if number := workfile.PRLabel(id); number != id {
-				duplicates := 0
-				for _, other := range records {
-					if workfile.PRLabel(other.ID) == number {
-						duplicates++
-					}
-				}
-				if duplicates == 1 {
-					id = number
-				}
-			}
+			id = boardPRNumber(id, records)
 			if ansi.StringWidth(id) > idRoom {
 				break
 			}
@@ -87,25 +91,38 @@ func (m *trackerModel) boardPRTags(records []workfile.Record, actions []workfile
 	return strings.Join(tags, " ")
 }
 
-// boardTile is the glanceable screen card, not the full report. Never wrap long
-// fixes or URLs into tall cards: enter opens all evidence in the ticket preview.
-// Plain reports keep using boardCard, which writes every action and URL.
-func (m *trackerModel) boardTile(item ticketItem, selected bool, width int) []string {
+func boardCardLines(text, first, rest string, width int) []string {
+	lines := fit(text, first, rest, width)
+	if len(lines) > 2 {
+		return []string{lines[0], ansi.Truncate(lines[1]+" "+strings.TrimSpace(lines[2]), width, "…")}
+	}
+	return lines
+}
+
+// boardTile gives the title and primary action up to two rows each.
+// The ticket reader and plain report show the full evidence.
+func (m *trackerModel) boardTile(item ticketItem, selected bool, width, height int) []string {
 	inner := max(1, width-4)
 	result := m.nextActions(item.Key)
 	showAttention := m.shownView().custom.Attention != "off"
-	// No icon on the key: the action row already carries the ticket's state.
 	head := m.t.bold(m.v.link(clean(item.Key), clean(item.URL)))
-	panel := m.boardTheme
-	if selected {
-		panel = m.boardSelectedTheme
-	}
-	lines := []string{"", "  " + ansi.Truncate(head, inner, "…"), "  " + ansi.Truncate(clean(item.Title), inner, "…")}
-	add := func(text string) { lines = append(lines, "  "+ansi.Truncate(text, inner, "…")) }
-	footer, icon := result.Summary, attentionIcon(result.State, m.t.color)
-	var tags string
-	var overflow []string
 	r := m.ticketReads.byKey[item.Key]
+	if showAttention && result.State == workfile.Waiting {
+		age := m.boardWaitAge(item.Key, r)
+		if age != "" && ansi.StringWidth(head)+2+ansi.StringWidth(age) <= inner {
+			head = alignPair(head, m.boardPaint(workfile.Waiting, age), inner)
+		}
+	}
+	lines := []string{ansi.Truncate(head, inner, "…")}
+	if title := strings.TrimSpace(clean(item.Title)); title != "" {
+		lines = append(lines, boardCardLines(title, "", "", inner)...)
+	}
+
+	footer, icon := clean(result.Summary), attentionIcon(result.State, m.t.color)
+	if footer == workfile.ResolveReviewThreads {
+		footer = "Resolve review threads"
+	}
+	var tags string
 	if r == nil || !r.policyDone() {
 		footer = "PRs not checked"
 		if r != nil && r.policyStarted {
@@ -118,8 +135,15 @@ func (m *trackerModel) boardTile(item ticketItem, selected bool, width int) []st
 		for _, provider := range workfile.SortedKeys(r.policy.Ticket.Records) {
 			records = append(records, r.policy.Ticket.Records[provider]...)
 		}
-		// Keep the PR that needs the person visible when a ticket spans repos.
+		primary := primaryBoardAction(result)
+		isTarget := func(record workfile.Record) bool {
+			return record.ID == primary.Target && record.URL == primary.URL
+		}
+		// The first chip identifies the action's PR even in a narrow lane.
 		priority := func(record workfile.Record) int {
+			if isTarget(record) {
+				return -1
+			}
 			action, count := primaryPRAction(result.Actions, record.ID, record.URL)
 			if count == 0 {
 				return 5
@@ -128,68 +152,67 @@ func (m *trackerModel) boardTile(item ticketItem, selected bool, width int) []st
 		}
 		slices.SortStableFunc(records, func(a, b workfile.Record) int { return priority(a) - priority(b) })
 		tags = m.boardPRTags(records, result.Actions, inner)
-		// A single visible tag already names the PR. Keep the target on
-		// the action when it could refer to more than one PR.
-		for _, action := range result.Actions {
-			if action.State == result.State && action.Text == result.Summary {
-				if action.Target != item.Key && action.Target != "" {
-					if len(records) == 1 && action.Target == records[0].ID && !strings.HasPrefix(ansi.Strip(tags), "+") {
-						icon = ""
-					} else {
-						footer += " on " + shortRecordID(action.Target, records)
-					}
-				}
-				break
+		if primary.Target != "" && primary.Target != item.Key {
+			id := boardPRNumber(shortRecordID(primary.Target, records), records)
+			target := clean(primary.URL)
+			if primary.Fact == "checks" && trackerWebURL(primary.ChecksURL) {
+				target = primary.ChecksURL
+			}
+			hasTargetTag := len(records) > 0 && isTarget(records[0]) && tags != "" && !strings.HasPrefix(ansi.Strip(tags), "+")
+			if hasTargetTag && ansi.StringWidth(icon+" "+footer+" on "+id) > inner {
+				footer = m.v.link(footer, target)
+			} else {
+				footer += " on " + m.v.link(id, target)
 			}
 		}
 	}
-	if showAttention && len(result.Actions) > 1 {
-		fixes := "fixes"
-		if len(result.Actions) == 2 {
-			fixes = "fix"
-		}
-		overflow = append(overflow, fmt.Sprintf("+%d more %s", len(result.Actions)-1, fixes))
-	}
-	if len(overflow) > 0 {
-		add(m.t.dim(strings.Join(overflow, " · ") + " · enter for details"))
+	if tags != "" {
+		lines = append(lines, "", tags)
 	}
 	if showAttention {
-		// Wrap rather than cut the verb: a truncated fix is not actionable.
+		lines = append(lines, "")
 		prefix, indent := "", ""
 		if icon != "" {
 			prefix, indent = icon+" ", "  "
 		}
-		wrapped := fit(clean(footer), prefix, indent, inner)
-		if len(wrapped) > 2 {
-			wrapped = []string{wrapped[0], ansi.Truncate(wrapped[1]+" "+strings.TrimSpace(wrapped[2]), inner, "…")}
+		for _, line := range boardCardLines(footer, prefix, indent, inner) {
+			if result.State == workfile.NeedsMe {
+				line = m.t.render(line, func(style lipgloss.Style) lipgloss.Style {
+					if m.shownView().custom.Attention != "icons" {
+						style = attentionStyle(result.State, style)
+					}
+					return style.Bold(true)
+				})
+			} else {
+				line = m.boardPaint(result.State, line)
+			}
+			lines = append(lines, line)
 		}
-		for _, line := range wrapped {
-			add(m.boardPaint(result.State, line))
+		if count := len(result.Actions) - 1; count > 0 {
+			label := "actions"
+			if count == 1 {
+				label = "action"
+			}
+			lines = append(lines, m.t.dim(fmt.Sprintf("+%d more %s", count, label)))
 		}
 	}
-	if tags != "" {
-		lines = append(lines, "")
-		add(tags)
+	// Keep the gaps between content groups if the lane is too short for
+	// padding above and below the card.
+	if len(lines)+2 <= height {
+		lines = append(append([]string{""}, lines...), "")
 	}
-	lines = append(lines, "") // vertical inset inside the card
-	contentWidth := width
+
+	panel, padding, contentWidth := m.boardTheme, "  ", width
 	if selected {
-		contentWidth-- // the border replaces one inset cell, not ticket content
+		panel, padding, contentWidth = m.boardSelectedTheme, " ", width-1
 	}
 	for i, line := range lines {
-		if selected {
-			line = strings.TrimPrefix(line, " ")
-		}
-		lines[i] = (theme{}).onPanel(line, contentWidth)
+		lines[i] = (theme{}).onPanel(padding+ansi.Truncate(line, inner, "…"), contentWidth)
 	}
 	if selected {
-		// Structural styling only: the terminal supplies the border's text
-		// colour, and the same focus indicator remains in NO_COLOR output.
 		border := lipgloss.NewStyle().Border(lipgloss.Border{Left: "▌"}, false, false, false, true)
 		lines = strings.Split(border.Render(strings.Join(lines, "\n")), "\n")
 	}
-	// Paint last so the border cell shares the card background instead of
-	// exposing a strip of terminal background between the glyph and content.
 	for i, line := range lines {
 		lines[i] = panel.onPanel(line, width)
 	}

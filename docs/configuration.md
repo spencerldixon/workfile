@@ -83,6 +83,7 @@ tracker:
     - id: flow
       title: My board
       layout: board
+      activity: true
       attention: color
     - id: needs-me
       title: Needs me
@@ -105,6 +106,7 @@ Replace `doing` and `review` with stages from your own `policy.yml`.
 | `id` | Required | Unique lowercase dash-separated ID, at most 64 characters. Cannot be `all`, `me` or a policy state name. |
 | `title` | Required | Nonempty, single-line tab label. |
 | `layout` | `list` | `list` or `board`. Board columns follow `policy.states`. |
+| `activity` | `false` | `true` shows Recent activity above this interactive board. Requires `layout: board`. |
 | `attention` | `color` | Display style: `color` uses icons and colour; `icons` omits attention colour; `off` hides attention but keeps linked PRs. |
 | `filter.assignee` | `all` for lists, `me` for boards | `me`, `unassigned` or `all`. |
 | `filter.origins` | All configured origins | Source names: Jira project keys or GitHub repository names. Case-insensitive. |

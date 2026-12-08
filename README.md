@@ -82,6 +82,11 @@ Tracker opens a list with a ticket preview. Enter opens the reader with the tick
 Scroll over either pane, or press `w` and use the arrow keys to read through the linked PRs. Use `/` to search, `s` to choose a project,
 `p` to open linked PRs, and `r` to refresh. Configured board views group cards
 by workflow stage and sync every two minutes while selected.
+Board cards wrap titles to two lines and list the main action below the PR tags.
+Waiting cards show elapsed time when Tracker has observed the same wait.
+The selected card has a bar on its left edge.
+Set `activity: true` on a board view to show **Recent activity** above the cards.
+Press `a` to select an update and Enter to jump to its ticket.
 Ticket panes have a one-column inset on both sides. On wide screens, this gives
 the vertical divider one column of space on each side.
 A blank line separates the content from the divider above the command hints.

@@ -87,6 +87,8 @@ type ticketKeys struct {
 // selection rests on it, and then kept for the session.
 type trackerModel struct {
 	inbox                                 *inboxModel
+	activity                              *boardActivity
+	boardWaits                            map[string]boardWait
 	ticketReads                           trackerReads
 	refresh                               trackerRefresh
 	ctx                                   context.Context
@@ -154,9 +156,13 @@ func newTrackerModel(ctx context.Context, e env) *trackerModel {
 	if e.inboxSettings.Poll.Duration > 0 {
 		m.inbox = newInboxModel(ctx, e, e.inboxSettings, workfile.ReadInboxState(e.w))
 	}
+	if slices.ContainsFunc(e.tracker.Views, func(v workfile.TrackerView) bool { return v.Layout == "board" && v.Activity }) {
+		m.activity = &boardActivity{checks: map[boardCheckKey]string{}}
+	}
 	m.overview = attentionEnabled(e.tracker)
 	m.boardTheme, m.boardSelectedTheme = t, t
 	if slices.ContainsFunc(e.tracker.Views, func(v workfile.TrackerView) bool { return v.Layout == "board" }) {
+		m.boardWaits = make(map[string]boardWait)
 		m.boardTheme = newTheme(e.view.color, e.view.laneBackground())
 		m.boardSelectedTheme = newTheme(e.view.color, e.view.selectedLaneBackground())
 	}
@@ -247,7 +253,12 @@ func (m *trackerModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var inboxCmd tea.Cmd
 	if m.inbox != nil {
 		switch msg := msg.(type) {
-		case inboxLoadedMsg, inboxTickMsg, agentDoneMsg, inboxTicketPolicyMsg, inboxTicketOpenedMsg:
+		case inboxLoadedMsg:
+			if m.activity != nil {
+				m.activity.observeReviews(inboxData(msg))
+			}
+			return m, m.inbox.Update(msg)
+		case inboxTickMsg, agentDoneMsg, inboxTicketPolicyMsg, inboxTicketOpenedMsg:
 			return m, m.inbox.Update(msg)
 		case tea.WindowSizeMsg, ticketDetailMsg, workflowPictureMsg:
 			inboxCmd = m.inbox.Update(msg)
@@ -286,8 +297,14 @@ func (m *trackerModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case ticketPolicyMsg:
-		if !m.ticketReads.receivedPolicy(msg, m.now()) {
+		now := m.now()
+		ticket := m.ticketReads.receivedPolicy(msg, now)
+		if ticket == "" {
 			return m, nil
+		}
+		m.observeBoardWait(ticket, msg.read)
+		if m.activity != nil && msg.err == nil {
+			m.activity.observeChecks(msg.policy.Ticket, now)
 		}
 		if msg.read != m.ticketReads.byKey[m.current] {
 			if m.overview {
@@ -308,6 +325,13 @@ func (m *trackerModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.me == "" {
 			m.me = m.who[m.e.w.Policy.Tracker]
+		}
+		if m.boardWaits != nil {
+			for ticket, read := range m.ticketReads.byKey {
+				if read.policyDone() {
+					m.observeBoardWait(ticket, read)
+				}
+			}
 		}
 		return m, m.showTickets()
 	case ticketMeMsg:
@@ -370,6 +394,18 @@ func (m *trackerModel) listed(msg ticketListMsg) tea.Cmd {
 	if msg.err != nil {
 		m.fatal = msg.err
 		return tea.Quit
+	}
+	if m.loaded && m.activity != nil {
+		m.activity.observeListing(m.all, msg.all, msg.me, m.now())
+	}
+	if len(m.boardWaits) > 0 {
+		waits := make(map[string]boardWait, len(m.boardWaits))
+		for _, ticket := range msg.all {
+			if wait, ok := m.boardWaits[ticket.Key]; ok && wait.identity.stage == ticket.State {
+				waits[ticket.Key] = wait
+			}
+		}
+		m.boardWaits = waits
 	}
 	m.loaded, m.all, m.me = true, msg.all, msg.me
 	for _, t := range msg.all {
@@ -517,6 +553,9 @@ func (m *trackerModel) key(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	m.notice = ""
 	if m.showingBoard() {
+		if handled, cmd := m.boardActivityKey(msg); handled {
+			return cmd
+		}
 		switch msg.String() {
 		case "left", "right", "up", "down":
 			if m.tabFocus {

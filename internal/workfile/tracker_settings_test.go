@@ -85,6 +85,8 @@ tracker:
   views:
     - id: review-queue
       title: Team review
+      layout: board
+      activity: true
       filter:
         states: [review]
 `, `only_mine: true
@@ -113,6 +115,9 @@ tracker:
 	}
 	if len(s.Views) != 3 || s.Views[0].Title != "My active work" || s.Views[1].Title != "Team review" || s.Views[2].ID != "unassigned" {
 		t.Fatalf("views did not merge by id in order: %+v", s.Views)
+	}
+	if !s.Views[1].Activity || s.Views[0].Activity {
+		t.Fatal("activity must be enabled per board")
 	}
 	if !w.Settings.OnlyMine {
 		t.Fatal("existing workspace preference was lost")
@@ -162,6 +167,7 @@ func TestTrackerSettingsRejectInvalidConfiguration(t *testing.T) {
 	for _, tc := range []struct{ name, yaml, want string }{
 		{"unknown field", "tracker:\n  colums: [key, title]\n", "invalid YAML"},
 		{"unknown filter", "tracker:\n  views: [{id: work, title: Work, filter: {jql: SECRET_VALUE}}]\n", "invalid YAML"},
+		{"activity on list", "tracker:\n  views: [{id: work, title: Work, activity: true}]\n", "activity requires layout: board"},
 		{"empty views", "tracker:\n  views: []\n", "views must contain"},
 		{"hidden default", "tracker:\n  default_view: all\n  views: [{id: work, title: Work}]\n", "default_view"},
 		{"empty columns", "tracker:\n  columns: []\n", "columns must include"},

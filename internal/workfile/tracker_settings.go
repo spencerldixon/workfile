@@ -20,6 +20,7 @@ type TrackerView struct {
 	ID        string        `yaml:"id"`
 	Title     string        `yaml:"title"`
 	Layout    string        `yaml:"layout"`    // list (default) or board
+	Activity  bool          `yaml:"activity"`  // recent changes on an interactive board
 	Attention string        `yaml:"attention"` // color (default), icons or off
 	Filter    TrackerFilter `yaml:"filter"`
 }
@@ -138,6 +139,9 @@ func validateTrackerLayer(s TrackerSettings) error {
 		}
 		if !slices.Contains([]string{"", "list", "board"}, view.Layout) {
 			return fmt.Errorf("views.layout must be list or board")
+		}
+		if view.Activity && view.Layout != "board" {
+			return fmt.Errorf("views.activity requires layout: board")
 		}
 		if !slices.Contains([]string{"", "color", "icons", "off"}, view.Attention) {
 			return fmt.Errorf("views.attention must be color, icons or off")

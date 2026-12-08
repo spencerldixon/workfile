@@ -190,6 +190,12 @@ const (
 
 func (m *trackerModel) boardLines(height int) []string {
 	lines := []string{""}
+	if activity := m.boardActivityLines(); len(activity) > 0 {
+		for _, line := range activity {
+			lines = append(lines, trackerInset+line)
+		}
+		lines = append(lines, "")
+	}
 	if message := m.resultMessage(); message != nil {
 		return append(lines, message...)
 	}
@@ -218,7 +224,7 @@ func (m *trackerModel) boardLines(height int) []string {
 			if selected {
 				selectedTop = len(content)
 			}
-			content = append(content, m.boardTile(item, selected, width)...)
+			content = append(content, m.boardTile(item, selected, width, bodyHeight)...)
 			if selected {
 				selectedBottom = len(content) - 1
 			}

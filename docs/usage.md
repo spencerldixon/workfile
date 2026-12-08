@@ -370,9 +370,35 @@ Arrows navigate cards; Up from the top card focuses the tabs. Enter opens the
 reader, Esc returns, and `[` / `]` switches views. Narrow screens follow the
 selected stage rather than squeezing all columns together.
 
-Cards show next actions and linked PR statuses, with PRs needing you first.
-`+N` indicates more PRs. Unchecked cards say **PRs not checked**; they are not
-assumed to have no PRs. Enter opens the full details.
+The selected card has a bar on its left edge. Cards show the title, linked
+PR tags and main action in that order, with a blank row between each group.
+A card without PRs has one blank row between the title and the action.
+If there are more actions, the number appears directly below the main action.
+In narrow columns, the first tag names the PR for that action. The action
+opens its check results when available. `+N` indicates additional PRs.
+
+On a waiting card, `≥2h waiting` in the top-right corner means Tracker has
+observed the same wait for at least two hours during this session. The age
+updates after another successful check. A new commit or a changed review
+request starts a new wait. Unchecked cards say **PRs not checked**. Enter opens
+the full details.
+
+Set `activity: true` on a board view to show up to three recent changes for
+tickets on that board. You'll see stage moves such as `Doing → Review`, tickets
+assigned to you, changes in sampled PR checks, and approvals or requests for
+changes from the existing Inbox poll. Press `a` to focus the panel, use ↑ or ↓
+to pick a change, and press Enter to jump to its card. Esc returns to the
+board. The panel keeps changes across refreshes during the session, up to 24
+hours back, and reuses Tracker's existing provider reads.
+
+```text
+ ┌────────────────────────────────────┐
+ │ Recent activity            a focus │
+ │   APP-2 Assigned to you      11:32 │
+ │   APP-1 Checks passed on #1  11:31 │
+ │   APP-1 Doing → Review       11:31 │
+ └────────────────────────────────────┘
+```
 
 While a board tab is selected, it syncs every two minutes; `r` syncs immediately,
 even on an empty board. Sync refreshes the listing and bounded evidence sample,

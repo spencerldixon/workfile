@@ -57,14 +57,16 @@ type (
 	}
 )
 
-func (t *trackerReads) contains(read *ticketRead) bool {
-	for _, candidate := range t.byKey {
+func (t *trackerReads) key(read *ticketRead) string {
+	for key, candidate := range t.byKey {
 		if candidate == read {
-			return true
+			return key
 		}
 	}
-	return false
+	return ""
 }
+
+func (t *trackerReads) contains(read *ticketRead) bool { return t.key(read) != "" }
 
 func (t *trackerReads) ensure(parent context.Context, ticket string) *ticketRead {
 	r := t.byKey[ticket]
@@ -158,9 +160,10 @@ func (t *trackerReads) receivedDetail(msg ticketDetailMsg) bool {
 	return true
 }
 
-func (t *trackerReads) receivedPolicy(msg ticketPolicyMsg, now time.Time) bool {
-	if !t.contains(msg.read) {
-		return false
+func (t *trackerReads) receivedPolicy(msg ticketPolicyMsg, now time.Time) string {
+	key := t.key(msg.read)
+	if key == "" {
+		return ""
 	}
 	msg.read.policyErr, msg.read.checkedAt = msg.err, now
 	if msg.err == nil {
@@ -168,7 +171,7 @@ func (t *trackerReads) receivedPolicy(msg ticketPolicyMsg, now time.Time) bool {
 	} else {
 		msg.read.policy = nil
 	}
-	return true
+	return key
 }
 
 // readPolicy checks one ticket as `wf status TICKET` does.

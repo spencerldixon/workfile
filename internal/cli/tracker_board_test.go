@@ -41,9 +41,9 @@ func TestTrackerBoardArrowNavigationAndHighlight(t *testing.T) {
 		if item.Key != tc.want {
 			t.Fatalf("%s selected %s, want %s", tc.key, item.Key, tc.want)
 		}
-		card := strings.Join(d.m.boardTile(item, true, 40), "\n")
+		card := strings.Join(d.m.boardTile(item, true, 40, d.height), "\n")
 		if !strings.Contains(card, "▌") {
-			t.Fatalf("selection has no left border: %q", card)
+			t.Fatalf("selected card has no left border: %q", card)
 		}
 	}
 	d.press("]")
