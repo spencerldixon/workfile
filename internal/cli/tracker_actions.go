@@ -11,7 +11,7 @@ import (
 )
 
 const trackerCheckBatch = 12
-const trackerCheckWorkers = 2
+const trackerPolicyBatchSize = 6
 
 func actionRank(state workfile.AttentionState) int {
 	return slices.Index([]workfile.AttentionState{workfile.NeedsMe, workfile.AttentionUnknown, workfile.Waiting, workfile.ReadyToMove, workfile.AttentionDone}, state)
@@ -137,19 +137,10 @@ func (m *trackerModel) unclearChecks(view ticketView) int {
 	return count
 }
 
-// pumpChecks checks a bounded sample, with the visible page first. It never
-// fetches descriptions, comments, images, or the whole board's PR details.
+// pumpChecks checks a bounded sample in batches, with the visible page first.
+// The selected ticket can start its own check if it is outside the active batch.
 func (m *trackerModel) pumpChecks() tea.Cmd {
-	if !m.overview || !m.loaded {
-		return nil
-	}
-	active := 0
-	for _, read := range m.ticketReads.byKey {
-		if read.policyStarted && !read.policyDone() {
-			active++
-		}
-	}
-	if active >= trackerCheckWorkers {
+	if !m.overview || !m.loaded || m.ticketReads.batch != nil {
 		return nil
 	}
 	view := m.shownView()
@@ -174,22 +165,51 @@ func (m *trackerModel) pumpChecks() tea.Cmd {
 	for _, ticket := range m.baseTickets(view) {
 		add(ticket)
 	}
-	var cmds []tea.Cmd
+	var keys []string
 	for _, ticket := range candidates {
-		if active >= trackerCheckWorkers {
-			break
-		}
-		r := m.ticketReads.ensure(m.ctx, ticket.Key)
-		if r.policyStarted || r.policyDone() {
+		if r := m.ticketReads.byKey[ticket.Key]; r != nil && (r.policyStarted || r.policyDone()) {
 			continue
 		}
-		cmds = append(cmds, r.checkPolicy(m.e, ticket.Key))
-		active++
+		keys = append(keys, ticket.Key)
+		if len(keys) == trackerPolicyBatchSize {
+			break
+		}
 	}
-	if len(cmds) == 0 {
+	if len(keys) == 0 {
 		return nil
 	}
-	return tea.Batch(append(cmds, m.startSpinner())...)
+	return tea.Batch(m.ticketReads.checkPolicies(m.ctx, m.e, keys), m.startSpinner())
+}
+
+func (m *trackerModel) policiesRead(results ...ticketPolicyMsg) tea.Cmd {
+	now := m.now()
+	updated, current := false, false
+	for _, result := range results {
+		ticket := m.ticketReads.receivedPolicy(result, now)
+		if ticket == "" {
+			continue
+		}
+		updated = true
+		current = current || ticket == m.current
+		m.observeBoardWait(ticket, result.read)
+		if m.activity != nil && result.err == nil {
+			m.activity.observeChecks(result.policy.Ticket, now)
+		}
+	}
+	if !updated {
+		return m.pumpChecks()
+	}
+	var more tea.Cmd
+	if current {
+		more = tea.Batch(m.loadWorkflow(), m.loadFailedChecks())
+	}
+	if m.overview {
+		return tea.Batch(m.showTickets(), more)
+	}
+	if current {
+		m.fill(false)
+	}
+	return more
 }
 
 // An empty computed view must still be refreshable after an outage or a change

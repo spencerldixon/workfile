@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -32,8 +31,7 @@ func exampleWorkfilePane(width int) workfilePane {
 		{State: workfile.Waiting, Target: "example/web#7", URL: "https://example.com/web/pull/7", Text: "Waiting for approval"},
 		{State: workfile.AttentionUnknown, Target: "example/worker#9", URL: "https://example.com/worker/pull/9", Text: "Check results unavailable"},
 	}}
-	stamp := time.Date(2026, 1, 2, 12, 34, 0, 0, time.Local)
-	return workfilePane{policy: policy, assessment: assessment, actions: actions, width: width, t: newTheme(false, ""), checkedAt: stamp, now: stamp}
+	return workfilePane{policy: policy, assessment: assessment, actions: actions, width: width, t: newTheme(false, "")}
 }
 
 func paneText(p workfilePane) string {
@@ -45,7 +43,7 @@ func paneText(p workfilePane) string {
 	return strings.Join(text, "\n\n")
 }
 
-func TestWorkfilePaneListsEachPRInItsOwnStatusBox(t *testing.T) {
+func TestWorkfilePaneGroupsActionsByTicketAndPR(t *testing.T) {
 	p := exampleWorkfilePane(60)
 	before := make([]workfile.WorkAction, len(p.actions.Actions))
 	copy(before, p.actions.Actions)
@@ -53,7 +51,7 @@ func TestWorkfilePaneListsEachPRInItsOwnStatusBox(t *testing.T) {
 		before[i].Destinations = slices.Clone(before[i].Destinations)
 	}
 	text := paneText(p)
-	order := []string{"[Review]", "Ticket actions", "Pull requests", "▎  api#42", "▎  worker#9", "▎  web#7", "▎  docs#3", "Checked at"}
+	order := []string{"Ticket actions (1)", "APP-7", "1. Add acceptance criteria", "Pull requests (1)", "api#42", "2. Fix failing checks", "worker#9", "web#7", "docs#3", "Workflow", "[Review]"}
 	last := -1
 	for _, heading := range order {
 		at := strings.Index(text, heading)
@@ -62,12 +60,12 @@ func TestWorkfilePaneListsEachPRInItsOwnStatusBox(t *testing.T) {
 		}
 		last = at
 	}
-	for _, target := range []string{"api#42", "web#7", "worker#9", "docs#3"} {
+	for _, target := range []string{"APP-7", "api#42", "web#7", "worker#9", "docs#3"} {
 		if strings.Count(text, target) != 1 {
 			t.Fatalf("target %s should be named once:\n%s", target, text)
 		}
 	}
-	for _, want := range []string{"[Review]", "1. Add acceptance criteria", "2. Fix failing checks", "1 PR needs you", "unblocks → Qa · → Released", "Wait for approval", "Waiting for Alice to review", "CI failed", "Review pending", "Merged", "Checked at 12:34"} {
+	for _, want := range []string{"Action needed", "unblocks → Qa", "unblocks → Qa · → Released", "Wait for approval", "Waiting for Alice to review", "CI failed", "Review pending", "Merged"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q:\n%s", want, text)
 		}
@@ -83,6 +81,31 @@ func TestWorkfilePaneListsEachPRInItsOwnStatusBox(t *testing.T) {
 	}
 }
 
+func TestWorkfilePaneCountsFixesOnTicketAndCountsPRsOnce(t *testing.T) {
+	p := exampleWorkfilePane(60)
+	p.actions.Actions = append(p.actions.Actions,
+		workfile.WorkAction{State: workfile.NeedsMe, Target: "APP-7", Text: "Add a label"},
+		workfile.WorkAction{State: workfile.NeedsMe, Target: "example/api#42", Text: "Resolve open review threads"},
+	)
+	p.t = newTheme(true, "")
+	text := paneText(p)
+	for _, heading := range []string{p.t.bold("Ticket actions") + " " + p.t.bad("(2)"), p.t.bold("Pull requests") + " " + p.t.bad("(1)")} {
+		if !strings.Contains(text, heading) {
+			t.Fatalf("missing heading %q:\n%s", heading, text)
+		}
+	}
+	for i := range p.actions.Actions {
+		p.actions.Actions[i].State = workfile.Waiting
+	}
+	p.actions.State = workfile.Waiting
+	text = ansi.Strip(paneText(p))
+	for _, heading := range []string{"Ticket actions", "Pull requests"} {
+		if !strings.Contains(text, heading+"\n") {
+			t.Fatalf("expected %q without a count:\n%s", heading, text)
+		}
+	}
+}
+
 func TestWorkfilePaneKeepsDistinctRequiredReviewGroups(t *testing.T) {
 	p := exampleWorkfilePane(60)
 	p.actions = workfile.NextActions{State: workfile.Waiting, Summary: "Waiting for approval", Actions: []workfile.WorkAction{
@@ -92,6 +115,21 @@ func TestWorkfilePaneKeepsDistinctRequiredReviewGroups(t *testing.T) {
 	text := paneText(p)
 	if strings.Count(text, "Waiting for the required approval") != 2 || strings.Count(text, "api#42") != 1 {
 		t.Fatal("display grouping collapsed distinct domain actions or repeated the PR")
+	}
+}
+
+func TestWorkfilePaneShowsPassingTicketAndPullRequests(t *testing.T) {
+	p := exampleWorkfilePane(60)
+	p.actions = workfile.NextActions{State: workfile.ReadyToMove, Summary: "Move to qa"}
+	text := paneText(p)
+	for _, want := range []string{"Ticket actions\n", "APP-7", "No action needed", "Pull requests\n", "docs#3", "Merged"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("missing %q:\n%s", want, text)
+		}
+	}
+	p.assessment.Ticket.Records = nil
+	if text := paneText(p); !strings.Contains(text, "Pull requests\nNo linked pull requests") {
+		t.Fatalf("missing empty pull requests section:\n%s", text)
 	}
 }
 
@@ -114,14 +152,15 @@ func TestWorkfilePaneStatesAreHonestAndUnmetOnly(t *testing.T) {
 		if !strings.Contains(text, tc.want) {
 			t.Fatalf("state %s missing %q:\n%s", tc.state, tc.want, text)
 		}
-		if strings.Contains(text, "PR needs you") {
+		if strings.Contains(text, "Pull requests (") {
 			t.Fatal("no unmet personal actions should mean no PR attention count")
 		}
 	}
 	p := exampleWorkfilePane(60)
 	p.assessment.Routes = []workfile.RouteAssessment{{To: "qa"}}
-	if !strings.Contains(paneText(p), "Policy allows → Qa. Unresolved actions remain.") {
-		t.Fatal("operational work was incorrectly presented as a policy block")
+	text := paneText(p)
+	if strings.Contains(text, "Policy allows") || !strings.Contains(text, "Can move on") || !strings.Contains(text, "Fix failing checks") {
+		t.Fatalf("expected workflow readiness and unresolved fixes in their own sections:\n%s", text)
 	}
 }
 
@@ -142,16 +181,15 @@ func TestWorkfilePaneFitsPlainAndColourAtNarrowWidths(t *testing.T) {
 				}
 			}
 			if color {
-				for _, border := range []string{p.t.bad("▎"), p.t.warn("▎"), p.t.good("▎")} {
-					stripe := strings.SplitAfter(border, "▎")[0]
-					var rows []string
-					for _, line := range strings.Split(text, "\n") {
-						if strings.Contains(line, stripe) {
-							rows = append(rows, strings.TrimSpace(ansi.Strip(line)))
-						}
-					}
-					if len(rows) < 3 || rows[0] != "▎" || rows[len(rows)-1] != "▎" {
-						t.Fatalf("missing padded status border %q: %q", border, rows)
+				for target, edge := range map[string]string{
+					"APP-7": p.t.bad("▎"), "api#42": p.t.bad("▎"), "worker#9": p.t.dim("▎"),
+					"web#7": p.t.warn("▎"), "docs#3": p.t.good("▎"),
+				} {
+					edge, _, _ = strings.Cut(edge, "▎")
+					if !slices.ContainsFunc(strings.Split(text, "\n"), func(line string) bool {
+						return strings.Contains(ansi.Strip(line), target) && strings.Contains(line, "\x1b[48;5;236m"+edge+"▎")
+					}) {
+						t.Fatalf("missing shaded card with a status edge for %s:\n%s", target, text)
 					}
 				}
 			}
@@ -179,7 +217,7 @@ func TestWorkfilePaneLoadingErrorsAndUnknownOwnersNeverLookReady(t *testing.T) {
 			p.ownersPending = true
 		}
 		text := paneText(p)
-		if strings.Contains(text, "Ready to move") || strings.Contains(text, "PR needs you") {
+		if strings.Contains(text, "Ready to move") || strings.Contains(text, "Pull requests (") || strings.Contains(text, "Ticket actions (") {
 			t.Fatalf("%s falsely assigned readiness or actions", mode)
 		}
 		if strings.Contains(text, "Where it is") || !strings.Contains(text, "Next action") {
@@ -192,7 +230,7 @@ func TestTrackerWorkfileChecklistClearsOnlyFromNewEvidence(t *testing.T) {
 	f := inboxSource(1)
 	d := driveWithSettings(t, f, 160, 50, graphics{}, options{}, boardSettings())
 	enableInbox(d)
-	if !strings.Contains(d.pane(), "PR needs you") || !strings.Contains(d.pane(), "Fix failing checks") {
+	if !strings.Contains(d.pane(), "Pull requests (1)") || !strings.Contains(d.pane(), "Fix failing checks") {
 		t.Fatal("missing actionable checklist")
 	}
 	d.press("enter", "e") // Inbox dismissal must not hide a ticket requirement.
@@ -204,7 +242,7 @@ func TestTrackerWorkfileChecklistClearsOnlyFromNewEvidence(t *testing.T) {
 	record.Facts["checks"] = "success"
 	f.records["APP-1"] = map[string][]workfile.Record{"github": {record}}
 	d.press("r")
-	if strings.Contains(d.pane(), "Fix failing checks") || strings.Contains(d.pane(), "PR needs you") {
+	if strings.Contains(d.pane(), "Fix failing checks") || strings.Contains(d.pane(), "Pull requests (") {
 		t.Fatalf("resolved requirement remained after refresh:\n%s", d.pane())
 	}
 }
@@ -237,7 +275,7 @@ func TestTrackerWorkfileChecklistScrollsPastShortTicketDescription(t *testing.T)
 				if d.m.View().MouseMode == tea.MouseModeNone {
 					t.Fatal("reader must request wheel events from the terminal")
 				}
-				d.refuses("Checked at", "Where it is")
+				d.refuses("Workflow")
 				for range d.m.side.TotalLineCount() {
 					if d.m.side.AtBottom() {
 						break
@@ -251,7 +289,8 @@ func TestTrackerWorkfileChecklistScrollsPastShortTicketDescription(t *testing.T)
 				if !d.m.side.AtBottom() {
 					t.Fatalf("%s did not reach the end of the PR list", input)
 				}
-				d.wants("Checked at")
+				d.wants("Workflow")
+				d.refuses("Checked at")
 				before := d.m.side.YOffset()
 				d.send(tea.WindowSizeMsg{Width: 160, Height: 40})
 				if d.m.side.YOffset() != before {

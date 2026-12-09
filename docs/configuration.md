@@ -68,13 +68,13 @@ private file, never the repo config.
 
 | Setting | Default | Allowed values / behaviour |
 | --- | --- | --- |
-| `default_view` | `all`, or the first configured view | An available tab ID, including `inbox`. `--view` overrides it. |
+| `default_view` | `all`, or the first configured view | An available tab ID. `--view` overrides it. |
 | `columns` | `[key, title, status, assignee, action]` | A unique ordered list from those names; must include `key` and `title`. |
 | `preview.comments` | `true` | `false` hides comments and skips their image downloads. |
 | `preview.workflow` | `auto` | `auto` uses graphics when available; `text` uses text; `off` hides the map but keeps the stage and action summary. |
-| `views` | All, Assigned to me, then each policy stage | A nonempty list of custom views replaces the ticket tabs. Inbox is always available. |
+| `views` | All, Assigned to me, then each policy stage | A nonempty list of custom views replaces the ticket tabs. |
 
-### List and board views
+### View layouts
 
 ```yaml
 tracker:
@@ -105,7 +105,7 @@ Replace `doing` and `review` with stages from your own `policy.yml`.
 | --- | --- | --- |
 | `id` | Required | Unique lowercase dash-separated ID, at most 64 characters. Cannot be `all`, `me` or a policy state name. |
 | `title` | Required | Nonempty, single-line tab label. |
-| `layout` | `list` | `list` or `board`. Board columns follow `policy.states`. |
+| `layout` | `list` | `list`, `board` or `inbox`. Board columns follow `policy.states`. |
 | `activity` | `false` | `true` shows Recent activity above this interactive board. Requires `layout: board`. |
 | `attention` | `color` | Display style: `color` uses icons and colour; `icons` omits attention colour; `off` hides attention but keeps linked PRs. |
 | `filter.assignee` | `all` for lists, `me` for boards | `me`, `unassigned` or `all`. |
@@ -117,8 +117,8 @@ All filters must match. Views narrow the existing provider scope; they cannot
 add projects, repositories or provider writes. A board defaults to your tickets,
 not everyone's. `only_mine` is separate and does not narrow tracker browsing.
 
-With custom views, `default_view` and `--view` must name one of their IDs. An
-inherited `default_view` still applies, so override it when replacing its tab.
+With custom views, `default_view` and `--view` use configured IDs. An inherited
+`default_view` still applies, so override it when replacing its tab.
 To include an unfiltered All tab, use a custom ID such as `all-work`.
 
 An action column, attention filter or board layout enables bounded background
@@ -146,7 +146,9 @@ tracker:
 
 ## Inbox
 
-These settings apply to the Inbox tab in `wf tracker`.
+Add a view with `layout: inbox` to show Inbox in `wf tracker`. The view's
+`id` selects it with `--view` and its `title` labels the tab. The separate
+`inbox:` section controls polling and alerts.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -166,7 +168,8 @@ Durations use Go notation, such as `30s`, `2m` or `1h30m`, not `1d`.
 Poll counts and snooze durations must be positive when set; zero inherits the
 previous value, so it does not disable polling or snooze.
 When full and known-ticket refresh are both due, the full board read covers both.
-Polling runs while interactive Tracker is open. Plain output reads once.
+Polling runs while interactive Tracker is open if Inbox or Board activity is
+enabled. Plain Inbox output reads once.
 
 The supported signals are `checks_failed`, `checks_passed`, `ready`,
 `out_of_policy`, `needs_work`, `changes_requested`, `review_requested`,
@@ -176,6 +179,10 @@ even when the signal list is restricted.
 ```yaml
 tracker:
   default_view: inbox
+  views:
+    - id: inbox
+      title: Inbox
+      layout: inbox
 inbox:
   review_requests: false
   repositories:

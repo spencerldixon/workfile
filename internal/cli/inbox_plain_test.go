@@ -11,9 +11,21 @@ import (
 	"workfile/internal/workfile"
 )
 
+func writeInboxTrackerConfig(t *testing.T, extra string) {
+	t.Helper()
+	path := workfile.PersonalPath("config.yml")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("tracker:\n  views: [{id: alerts, title: Alerts, layout: inbox}]\n"+extra), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestInboxPlainNoWrite(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	writeInboxTrackerConfig(t, "")
 	w, err := workfile.Load("../../example")
 	if err != nil {
 		t.Fatal(err)
@@ -30,7 +42,7 @@ func TestInboxPlainNoWrite(t *testing.T) {
 	if err := os.Chtimes(path, old, old); err != nil {
 		t.Fatal(err)
 	}
-	code, _, errOut := invoke(t, inboxSourceFixture(), "tracker", "--view", "inbox")
+	code, _, errOut := invoke(t, inboxSourceFixture(), "tracker", "--view", "alerts")
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, errOut)
 	}
@@ -44,21 +56,16 @@ func TestInboxPlainNoWrite(t *testing.T) {
 func TestInboxPlainOutput(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	writeInboxTrackerConfig(t, "")
 	f := inboxSourceFixture()
 	f.activity = []workfile.Activity{{Connection: "github", PR: "app#84", Kind: workfile.ActivityApproved, WhoID: "example-charlie", At: time.Now().Add(-5 * time.Minute)}}
 	f.myPRs = map[string][]workfile.Record{"github": {inboxPRRecord("api#7", "example-alice", workfile.Facts{"review_requests": []string{"example-bob"}})}}
-	code, out, errOut := invoke(t, f, "tracker", "--view", "inbox")
+	code, out, errOut := invoke(t, f, "tracker", "--view", "alerts")
 	if code != 0 || strings.Contains(out, "asked you to review") {
 		t.Fatalf("review requests must be off by default: %s %s", out, errOut)
 	}
-	path := workfile.PersonalPath("config.yml")
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte("inbox:\n  review_requests: true\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	code, out, errOut = invoke(t, f, "tracker", "--view", "inbox")
+	writeInboxTrackerConfig(t, "inbox:\n  review_requests: true\n")
+	code, out, errOut = invoke(t, f, "tracker", "--view", "alerts")
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, errOut)
 	}

@@ -43,6 +43,23 @@ func TestTrackerBoardSyncLabelsAndManualRefresh(t *testing.T) {
 	}
 }
 
+func TestTrackerBoardSyncIgnoresOldPolicyBatch(t *testing.T) {
+	f := inboxSource(12)
+	d := driveWithSettings(t, f, 140, 30, graphics{}, options{}, boardSettings())
+	d.m.overview = true
+	cmd := d.m.ticketReads.checkPolicies(d.m.ctx, d.m.e, []string{"APP-1", "APP-2"})
+	stale := cmd().(ticketPolicyBatchMsg)
+
+	d.press("r")
+	fresh := d.m.ticketReads.byKey["APP-1"]
+	reads := len(f.policyBatches)
+	d.send(stale)
+	if fresh == nil || fresh.policy == nil || fresh == stale.results[0].read ||
+		d.m.ticketReads.byKey["APP-1"] != fresh || len(f.policyBatches) != reads {
+		t.Fatal("old batch changed the refreshed evidence or scheduled more reads")
+	}
+}
+
 func TestTrackerBoardAutoSyncUsesSameRefreshAndIgnoresStaleTimers(t *testing.T) {
 	f := boardSource()
 	d := driveWithSettings(t, f, 100, 30, graphics{}, options{}, boardSettings())

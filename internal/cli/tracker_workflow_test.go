@@ -75,8 +75,8 @@ func TestTrackerWorkflowModesAndNarrowWidths(t *testing.T) {
 	for _, mode := range []string{"auto", "text", "off"} {
 		for _, width := range []int{40, 60} {
 			d := driveWithSettings(t, trackerSource(), width, 40, graphics{}, options{}, workfile.TrackerSettings{Preview: workfile.TrackerPreview{Workflow: mode}})
-			sections := d.m.paneFor(d.m.ticketReads.byKey["APP-1"], width).sections()
-			text := strings.Join(sections[0], "\n")
+			pane := d.m.paneFor(d.m.ticketReads.byKey["APP-1"], width)
+			text := paneText(pane)
 			if strings.Contains(text, "\x1b") {
 				t.Fatal("plain workflow contains terminal sequences")
 			}
@@ -172,12 +172,12 @@ func TestTrackerWorkflowPictureWithTextFallback(t *testing.T) {
 	if len(d.m.flows) != 1 {
 		t.Fatalf("expected one workflow picture, got %d", len(d.m.flows))
 	}
-	sections := d.m.paneFor(d.m.ticketReads.byKey[d.m.current], 60).sections()
-	where := strings.Join(sections[0], "\n")
-	if !strings.ContainsRune(where, kitty.Placeholder) || strings.Contains(where, "->") {
+	pane := d.m.paneFor(d.m.ticketReads.byKey[d.m.current], 60)
+	_, where, found := strings.Cut(paneText(pane), pane.t.bold("Workflow")+"\n")
+	if !found || !strings.ContainsRune(where, kitty.Placeholder) || strings.Contains(where, "->") {
 		t.Fatalf("picture did not replace the text diagram:\n%s", where)
 	}
-	for _, line := range sections[0] {
+	for _, line := range strings.Split(where, "\n") {
 		if strings.ContainsRune(line, kitty.Placeholder) && !strings.HasPrefix(line, " ") && ansi.StringWidth(line) < d.m.policyWidth() {
 			t.Fatal("narrow picture is not centred")
 		}

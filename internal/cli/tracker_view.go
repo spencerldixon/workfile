@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -29,7 +30,7 @@ func (m *trackerModel) renderContent() string {
 	divider := m.t.dim(strings.Repeat("─", m.width))
 	lines := []string{m.navigation(), divider}
 	var footer []string
-	if m.shownView().inbox {
+	if m.shownView().inbox() {
 		footer = m.inbox.footer(m.t, m.width)
 		lines = append(lines, m.inbox.content(m.t, m.width, len(footer))...)
 		lines = fitTrackerRows(lines, m.height-(trackerFooterRows-1)-len(footer))
@@ -43,7 +44,7 @@ func (m *trackerModel) renderContent() string {
 			lines = append(lines, fitTrackerRows(m.listLines(), m.listRows())...)
 			lines = append(lines, divider)
 		}
-		lines = append(lines, m.readerHeader...)
+		lines = append(lines, m.previewHeader...)
 		lines = append(lines, m.previewLines()...)
 	}
 	if footer == nil {
@@ -326,26 +327,44 @@ func (m *trackerModel) paint(text string, offset int, hits map[int]bool, st lipg
 	return b.String()
 }
 
-// textWidth is the room for text inside the ticket's panels.
-func (m *trackerModel) textWidth() int {
-	left, _ := m.columns()
-	return trackerPaneWidth(left)
-}
-
 // imageWidth leaves room for an image inside a comment or a reply.
 func (m *trackerModel) imageWidth() int {
 	_, width := m.previewRenderer().commentSize(1)
 	return max(1, width)
 }
 
+var fitFormatting = regexp.MustCompile(`\x1b\[[0-9:;]*m|\x1b\]8;;[^\x1b]*\x1b\\`)
+
 // fit wraps styled text to width, breaking long words, and indents it.
+// Each line closes its formatting before callers add padding or scroll it.
 func fit(text, first, rest string, width int) []string {
 	lines := strings.Split(ansi.Wrap(text, max(4, width-runewidth.StringWidth(rest)), ""), "\n")
-	for i := range lines {
-		if i == 0 {
-			lines[i] = first + lines[i]
-		} else {
-			lines[i] = rest + lines[i]
+	if len(lines) == 1 {
+		lines[0] = first + lines[0]
+		return lines
+	}
+	var style, link string
+	indent := first
+	for i, line := range lines {
+		lines[i] = indent + link + style + line
+		indent = rest
+		for _, seq := range fitFormatting.FindAllString(line, -1) {
+			switch {
+			case seq == terminalLinkEnd:
+				link = ""
+			case strings.HasPrefix(seq, "\x1b]8;;"):
+				link = seq
+			case sgrReset.MatchString(seq):
+				style = ""
+			default:
+				style += seq
+			}
+		}
+		if style != "" {
+			lines[i] += "\x1b[0m"
+		}
+		if link != "" {
+			lines[i] += terminalLinkEnd
 		}
 	}
 	return lines

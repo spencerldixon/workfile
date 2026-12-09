@@ -127,7 +127,7 @@ type trackerModel struct {
 	keyWidth                              int
 	statusWidth                           int
 	onTicket                              bool // focus is on the ticket, not the list
-	readerHeader                          []string
+	previewHeader                         []string
 	readerWorkfile                        bool
 	spinning                              bool
 	current                               string // the ticket on show
@@ -156,7 +156,7 @@ func newTrackerModel(ctx context.Context, e env) *trackerModel {
 	if e.inboxSettings.Poll.Duration > 0 {
 		m.inbox = newInboxModel(ctx, e, e.inboxSettings, workfile.ReadInboxState(e.w))
 	}
-	if slices.ContainsFunc(e.tracker.Views, func(v workfile.TrackerView) bool { return v.Layout == "board" && v.Activity }) {
+	if boardActivityEnabled(e.tracker) {
 		m.activity = &boardActivity{checks: map[boardCheckKey]string{}}
 	}
 	m.overview = attentionEnabled(e.tracker)
@@ -297,27 +297,13 @@ func (m *trackerModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case ticketPolicyMsg:
-		now := m.now()
-		ticket := m.ticketReads.receivedPolicy(msg, now)
-		if ticket == "" {
+		return m, m.policiesRead(msg)
+	case ticketPolicyBatchMsg:
+		if msg.batch != m.ticketReads.batch {
 			return m, nil
 		}
-		m.observeBoardWait(ticket, msg.read)
-		if m.activity != nil && msg.err == nil {
-			m.activity.observeChecks(msg.policy.Ticket, now)
-		}
-		if msg.read != m.ticketReads.byKey[m.current] {
-			if m.overview {
-				return m, m.showTickets()
-			}
-			return m, nil
-		}
-		more := tea.Batch(m.loadWorkflow(), m.loadFailedChecks())
-		if m.overview {
-			return m, tea.Batch(m.showTickets(), more)
-		}
-		m.fill(false)
-		return m, more
+		m.ticketReads.batch = nil
+		return m, m.policiesRead(msg.results...)
 	case ticketActionIdentityMsg:
 		m.who, m.whoIncomplete, m.whoLoading = msg.who, msg.incomplete, false
 		if msg.incomplete {
@@ -423,11 +409,7 @@ func (m *trackerModel) listed(msg ticketListMsg) tea.Cmd {
 }
 
 func (m *trackerModel) views() []ticketView {
-	views := ticketViews(m.e.w.Policy, m.e.tracker)
-	if m.inbox != nil {
-		views = append(views, ticketView{inbox: true})
-	}
-	return views
+	return ticketViews(m.e.w.Policy, m.e.tracker)
 }
 
 func (m *trackerModel) shownView() ticketView { return m.views()[m.view] }
@@ -454,7 +436,7 @@ func (m *trackerModel) findMe() tea.Cmd {
 
 // showTickets fills the list, staying on the current ticket if it is still there.
 func (m *trackerModel) showTickets() tea.Cmd {
-	if m.shownView().inbox {
+	if m.shownView().inbox() {
 		return nil
 	}
 	shown := m.shownTickets(m.shownView())
@@ -530,7 +512,7 @@ func (m *trackerModel) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.pickingPicker() {
 		return m.projectKey(msg)
 	}
-	if m.shownView().inbox {
+	if m.shownView().inbox() {
 		if m.inbox.agentPreview != nil {
 			return m.inbox.Update(msg)
 		}
@@ -800,7 +782,7 @@ func sendPicture(img image.Image, p picture) tea.Cmd {
 // loadTitle draws the large title for a ticket, when the terminal can show it
 // and it is not drawn already for this width.
 func (m *trackerModel) loadTitle(item ticketItem) tea.Cmd {
-	width := m.textWidth()
+	width := trackerPaneWidth(m.width)
 	if !m.gfx.on || !m.gfx.hasInk || item.Key == "" || width < minTitleWidth {
 		return nil
 	}
@@ -815,7 +797,7 @@ func (m *trackerModel) loadTitle(item ticketItem) tea.Cmd {
 }
 
 func (m *trackerModel) showTitle(msg ticketTitleMsg) tea.Cmd {
-	if !msg.ok {
+	if !msg.ok || msg.width != trackerPaneWidth(m.width) {
 		return nil
 	}
 	p := m.titles[msg.key]
@@ -899,7 +881,7 @@ func (m *trackerModel) switchView(back bool) tea.Cmd {
 	wasBoard := m.shownView().board()
 	m.view = (m.view + step) % count
 	m.tabFocus = m.tabFocus && m.shownView().board()
-	if m.shownView().inbox {
+	if m.shownView().inbox() {
 		m.onTicket, m.readerWorkfile = false, false
 		return nil
 	}
@@ -926,7 +908,7 @@ func (m *trackerModel) atBoardTop() bool {
 func (m *trackerModel) View() tea.View {
 	v := tea.NewView(m.render())
 	v.AltScreen = true
-	if !m.shownView().inbox && (!m.showingBoard() || m.pickingPR || m.pickingProject) {
+	if !m.shownView().inbox() && (!m.showingBoard() || m.pickingPR || m.pickingProject) {
 		v.MouseMode = tea.MouseModeCellMotion
 	}
 	return v

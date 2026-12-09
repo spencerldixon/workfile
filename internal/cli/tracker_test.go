@@ -109,7 +109,7 @@ func (d *trackerDriver) run(cmd tea.Cmd) {
 		}
 	case ticketImageMsg, ticketTitleMsg, ticketHeadingMsg, workflowPictureMsg, failedChecksMsg, ticketMeMsg, ticketActionIdentityMsg:
 		d.send(msg)
-	case ticketListMsg, ticketSettledMsg, ticketDetailMsg, ticketPolicyMsg, ticketOpenedMsg, trackerPRsOpenedMsg, trackerSyncedMsg, list.FilterMatchesMsg:
+	case ticketListMsg, ticketSettledMsg, ticketDetailMsg, ticketPolicyMsg, ticketPolicyBatchMsg, ticketOpenedMsg, trackerPRsOpenedMsg, trackerSyncedMsg, list.FilterMatchesMsg:
 		d.send(msg)
 	}
 }
@@ -164,7 +164,7 @@ func (d *trackerDriver) pane() string {
 	if right == 0 {
 		return p.sections(append(append([]ticketBlock{heading}, policy...), body...), left)
 	}
-	return p.sections(append([]ticketBlock{heading}, body...), left) + p.sections(policy, right)
+	return p.sections([]ticketBlock{heading}, d.m.width) + p.sections(body, left) + p.sections(policy, right)
 }
 
 func (d *trackerDriver) wants(texts ...string) {
@@ -268,7 +268,7 @@ func TestTrackerLettersInSearchNeverFireShortcuts(t *testing.T) {
 }
 
 func TestTrackerFuzzySearch(t *testing.T) {
-	d := driveTracker(t, trackerSource(), 80, 40)
+	d := driveTracker(t, trackerSource(), 80, 41)
 	d.press("/", "b", "i", "l", "l")
 	d.wants("/ bill", "APP-4")
 	d.refuses("APP-2  ")
@@ -335,7 +335,7 @@ func TestTrackerCacheUntilRefresh(t *testing.T) {
 
 func TestTrackerLateReplyNeverDrawsOverTheNewTicket(t *testing.T) {
 	f := trackerSource()
-	d := driveTracker(t, f, 80, 40)
+	d := driveTracker(t, f, 80, 41)
 	d.press("r") // leaves a fresh read of APP-1
 	_, slow := d.m.Update(keyPress("r"))
 	d.press("down")
@@ -928,6 +928,7 @@ func TestTrackerInboxUpdatesInAnotherView(t *testing.T) {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			d := driveWithSettings(t, trackerSource(), width, 30, graphics{}, options{}, boardSettings())
 			d.m.inbox = newInboxModel(d.m.ctx, d.m.e, workfile.InboxSettings{}, workfile.NewInboxState())
+			d.m.e.tracker.Views = append(d.m.e.tracker.Views, inboxTestView)
 			d.m.inbox.save = func(workfile.InboxState) error { return nil }
 			d.send(tea.WindowSizeMsg{Width: width, Height: 30})
 			view := d.m.shownView()

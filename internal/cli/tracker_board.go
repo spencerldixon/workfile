@@ -21,14 +21,9 @@ func printTrackerBoard(ctx context.Context, e env, all []workfile.Listing, selec
 	m.all, m.me, m.loaded = all, me, true
 	m.who = readActionIdentities(ctx, e, me).who
 	base := arrangeTickets(all, e.w.Policy, selected, me)
-	checked := 0
-	for _, ticket := range base {
-		if e.w.Policy.Transitions[ticket.State].End || checked >= trackerCheckBatch {
-			continue
-		}
-		assessment, err := readPolicy(ctx, e, ticket.Key)
-		m.ticketReads.byKey[ticket.Key] = &ticketRead{policy: &assessment, policyErr: err, policyStarted: true}
-		checked++
+	sample := checkTrackerSample(ctx, e, base)
+	for _, check := range sample {
+		m.ticketReads.byKey[check.ticket.Key] = &ticketRead{policy: &check.assessment, policyErr: check.err, policyStarted: true}
 	}
 	m.showTickets() // only updates local list state; returned UI commands do not run
 	e.view.heading(clean(selected.label()))
@@ -47,7 +42,7 @@ func printTrackerBoard(ctx context.Context, e env, all []workfile.Listing, selec
 		}
 		e.view.line("")
 	}
-	e.view.wrap(fmt.Sprintf("Checked %d of %d active tickets; unchecked PRs and actions are unknown. This is a sample when tickets remain unchecked.", checked, lenActiveTickets(e.w, base)), "  ")
+	e.view.wrap(fmt.Sprintf("Checked %d of %d active tickets; unchecked PRs and actions are unknown. This is a sample when tickets remain unchecked.", len(sample), lenActiveTickets(e.w, base)), "  ")
 	return 0, nil
 }
 

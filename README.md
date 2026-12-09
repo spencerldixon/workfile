@@ -78,7 +78,9 @@ Use the ticket key in the PR title or link to the ticket in the description.
 When you look up a ticket directly, Workfile also searches branch names that
 start with its key. See [how Workfile links PRs](docs/providers/github.md#how-prs-are-found).
 
-Tracker opens a list with a ticket preview. Enter opens the reader with the ticket key and title beneath the view tabs.
+Tracker opens a list with a ticket preview. Enter opens the reader beneath the
+view tabs. The ticket title spans the preview. A blank line separates it from
+the key, type, tracker stage and assignee.
 Scroll over either pane, or press `w` and use the arrow keys to read through the linked PRs. Use `/` to search, `s` to choose a project,
 `p` to open linked PRs, and `r` to refresh. Configured board views group cards
 by workflow stage and sync every two minutes while selected.
@@ -106,15 +108,22 @@ without colour:
 ────────────────────────────────────────────────────────────────────────────────────────────────────
 ```
 
-Action checks cover a sample of up to 12 active tickets, with at most two
-background checks at once. Unchecked work stays unknown; press `n` to check
-more. Rich descriptions, comments and images load on selection, not for the
+Action checks cover a sample of up to 12 active tickets, in groups of up to six.
+Unchecked work stays unknown. Press `n` to check more. Rich descriptions,
+comments and images load on selection, not for the
 whole board. The ticket reader shows the description and comments in separate
-panels, with status colours matching the list. The heading and its trailing
-space stay visible while you scroll. Description links are underlined, and
-code is shown in a distinct colour.
+panels. The tracker stage in the heading uses the default text colour. The
+heading stays visible while you scroll. Links in descriptions and comments stay
+underlined and clickable when they wrap. Code is shown in a distinct colour.
+The Workfile pane ends with the workflow, after ticket fixes and a card for
+each linked PR. Both action sections stay visible when there are no fixes.
+For example,
+**Ticket actions (2)** means two fixes need you on the ticket, and **Pull
+requests (1)** means one linked PR needs you. The workflow shows when the
+ticket can move on.
 
-Tracker’s Inbox follows your assigned tickets and authored PRs, including PRs
+Add a tracker view with `layout: inbox` to show the Inbox tab. It follows your
+assigned tickets and authored PRs, including PRs
 without a ticket. It links PRs by the ticket key in the title or branch, or by a
 ticket link in the description. Review requests and watched repos are opt-in.
 

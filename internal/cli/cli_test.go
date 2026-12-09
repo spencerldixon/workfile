@@ -24,20 +24,23 @@ type fakeSource struct {
 	keys, tested []string
 	testErrors   map[string]error
 	// wf tickets
-	listing      []workfile.Listing
-	listingReads int
-	listingErr   error
-	scope        string
-	identityErr  error
-	identities   int
-	details      map[string]workfile.Detail
-	detailErr    error
-	policyErr    error
-	detailReads  []string
-	policyReads  []string
-	records      map[string]map[string][]workfile.Record
-	images       map[string][]byte
-	imageReads   []string
+	listing        []workfile.Listing
+	listingReads   int
+	listingErr     error
+	scope          string
+	identityErr    error
+	identities     int
+	details        map[string]workfile.Detail
+	detailErr      error
+	policyErr      error
+	detailReads    []string
+	policyReads    []string
+	policyBatches  [][]string
+	recordBatches  [][]string
+	branchSearches []bool
+	records        map[string]map[string][]workfile.Record
+	images         map[string][]byte
+	imageReads     []string
 	// Tracker inbox
 	activity        []workfile.Activity
 	activityErr     error
@@ -102,6 +105,7 @@ func (f *fakeSource) Tickets(_ context.Context, keys []string, limit int) ([]wor
 	f.limit = limit
 	f.keys = keys
 	f.policyReads = append(f.policyReads, keys...)
+	f.policyBatches = append(f.policyBatches, slices.Clone(keys))
 	if f.policyErr != nil {
 		return nil, f.policyErr
 	}
@@ -114,15 +118,19 @@ func (f *fakeSource) Tickets(_ context.Context, keys []string, limit int) ([]wor
 	}
 	return result, nil
 }
-func (f *fakeSource) Records(_ context.Context, tickets []workfile.Ticket, _ bool) ([]workfile.Ticket, []string, error) {
+func (f *fakeSource) Records(_ context.Context, tickets []workfile.Ticket, searchBranches bool) ([]workfile.Ticket, []string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	result := slices.Clone(tickets)
+	keys := make([]string, len(result))
 	for i := range result {
+		keys[i] = result[i].Key
 		if records, ok := f.records[result[i].Key]; ok {
 			result[i].Records = records
 		}
 	}
+	f.recordBatches = append(f.recordBatches, keys)
+	f.branchSearches = append(f.branchSearches, searchBranches)
 	return result, nil, nil
 }
 func (f *fakeSource) Identity(context.Context, string) (string, error) {

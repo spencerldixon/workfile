@@ -19,7 +19,7 @@ type TrackerSettings struct {
 type TrackerView struct {
 	ID        string        `yaml:"id"`
 	Title     string        `yaml:"title"`
-	Layout    string        `yaml:"layout"`    // list (default) or board
+	Layout    string        `yaml:"layout"`    // list (default), board or inbox
 	Activity  bool          `yaml:"activity"`  // recent changes on an interactive board
 	Attention string        `yaml:"attention"` // color (default), icons or off
 	Filter    TrackerFilter `yaml:"filter"`
@@ -137,8 +137,8 @@ func validateTrackerLayer(s TrackerSettings) error {
 		if strings.TrimSpace(view.Title) == "" || strings.ContainsFunc(view.Title, unicode.IsControl) {
 			return fmt.Errorf("views.title must be nonempty text on one line")
 		}
-		if !slices.Contains([]string{"", "list", "board"}, view.Layout) {
-			return fmt.Errorf("views.layout must be list or board")
+		if !slices.Contains([]string{"", "list", "board", "inbox"}, view.Layout) {
+			return fmt.Errorf("views.layout must be list, board or inbox")
 		}
 		if view.Activity && view.Layout != "board" {
 			return fmt.Errorf("views.activity requires layout: board")
@@ -171,7 +171,7 @@ func validateTrackerLayer(s TrackerSettings) error {
 }
 
 func validateTrackerViews(s TrackerSettings, p Policy) error {
-	ids := map[string]bool{"all": true, "me": true, "inbox": true}
+	ids := map[string]bool{"all": true, "me": true}
 	for _, state := range p.States {
 		ids[strings.ToLower(state)] = true
 	}
@@ -188,7 +188,7 @@ func validateTrackerViews(s TrackerSettings, p Policy) error {
 	}
 	available := ids
 	if s.Views != nil {
-		available = map[string]bool{"inbox": true}
+		available = map[string]bool{}
 		for _, view := range s.Views {
 			available[view.ID] = true
 		}

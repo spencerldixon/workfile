@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"workfile/internal/workfile"
 )
@@ -67,19 +66,22 @@ func TestTrackerBoardReaderPinsMetadataAndKeepsWorkfileInView(t *testing.T) {
 	d.m.t = newTheme(true, "")
 	d.m.v.color, d.m.v.links = true, true
 	d.press("enter")
-	d.wants("\uf02d Story", "To Do", "\uf007 Alice", "Next action")
-	header := strings.Join(d.m.readerHeader, "\n")
+	d.wants("Story", "To Do", "Alice", "Next action")
+	header := strings.Join(d.m.previewHeader, "\n")
 	rows := strings.Split(ansi.Strip(d.screen()), "\n")
 	if !strings.HasPrefix(rows[0], ticketIndent+"Board") ||
-		!strings.HasPrefix(rows[trackerHeaderRows], ticketIndent+d.m.current) {
-		t.Fatal("the ticket key should start directly beneath the navigation divider")
+		!strings.HasPrefix(rows[trackerHeaderRows], trackerInset+"Fix redirect loop") {
+		t.Fatal("the title should start directly beneath the navigation divider")
 	}
 	if !strings.HasSuffix(header, "\n") {
-		t.Fatal("the blank row after the title should be pinned")
+		t.Fatal("the blank row after the metadata should be pinned")
+	}
+	if line, _, _ := strings.Cut(d.m.side.View(), "\n"); strings.TrimSpace(ansi.Strip(line)) != "Next action" {
+		t.Fatalf("Workfile should start on the first row below the pinned heading: %q", line)
 	}
 	d.refuses("│")
 	d.press("down", "down", "down")
-	if header != strings.Join(d.m.readerHeader, "\n") || d.m.side.YOffset() != 0 {
+	if header != strings.Join(d.m.previewHeader, "\n") || d.m.side.YOffset() != 0 {
 		t.Fatal("scrolling the ticket moved the identity or Workfile")
 	}
 	d.wants("Next action")
@@ -89,39 +91,55 @@ func TestTrackerBoardReaderPinsMetadataAndKeepsWorkfileInView(t *testing.T) {
 	d.wants("Board", "▌")
 }
 
-func TestTrackerReaderMetadataUsesOnlyForegroundStatusColours(t *testing.T) {
+func TestTrackerReaderMetadataDoesNotInheritPolicyStatus(t *testing.T) {
 	d := colourTickets(t, trackerSource(), 140, 30)
 	d.m.overview = false
 	d.press("enter")
+	const metadata = "APP-1  Story  To Do  Alice"
+	read := d.m.ticketReads.byKey[d.m.current]
+	var original string
 	for _, tc := range []struct {
-		icon   string
-		colour lipgloss.ANSIColor
 		checks []workfile.Check
 		err    error
 	}{
-		{"󰄬", 2, nil, nil},
-		{"󰅖", 1, []workfile.Check{{Outcome: "fail"}}, nil},
-		{"󰋼", 3, nil, errors.New("unavailable")},
+		{nil, nil},
+		{[]workfile.Check{{Outcome: "fail"}}, nil},
+		{nil, errors.New("unavailable")},
 	} {
-		read := d.m.ticketReads.byKey[d.m.current]
 		read.policy = &workfile.Assessment{Routes: []workfile.RouteAssessment{{To: "doing", Checks: tc.checks}}}
 		read.policyErr = tc.err
 		d.m.fill(false)
-		header := strings.Join(d.m.readerHeader, "\n")
-		status := lipgloss.NewStyle().Foreground(tc.colour).Render(tc.icon + " To Do")
-		if !strings.Contains(header, "\uf02d Story  "+status+"  \uf007 Alice") || strings.ContainsAny(header, "") {
-			t.Fatalf("expected only the status to be coloured, without pill backgrounds: %q", header)
+		header := strings.Join(d.m.previewHeader, "\n")
+		if !strings.Contains(ansi.Strip(header), metadata) || !strings.Contains(header, "  To Do  ") {
+			t.Fatalf("expected neutral Jira metadata: %q", header)
 		}
+		if original != "" && header != original {
+			t.Fatalf("policy changed the ticket header:\n%q\n%q", original, header)
+		}
+		original = header
 	}
 }
 
-func TestTrackerListPreviewAndReaderShareTheTicketHeading(t *testing.T) {
-	d := colourTickets(t, trackerSource(), 140, 30)
-	d.wants("\uf02d Story", "\uf007 Alice")
-	preview, _, _ := d.m.ticketContent()
-	d.press("enter")
-	reader, _, _ := d.m.ticketContent()
-	if !slices.Equal(preview.lines, reader.lines) {
-		t.Fatalf("preview and reader rendered different ticket headings:\n%q\n%q", preview.lines, reader.lines)
+func TestTrackerListPreviewAndReaderShareTheFullWidthTicketHeading(t *testing.T) {
+	f := trackerSource()
+	const title = "Alert watchlist traders to third-country duty rate changes for goods on their saved watchlists"
+	f.listing[0].Title = title
+	d := colourTickets(t, f, 140, 30)
+	left, _ := d.m.columns()
+	if ansi.StringWidth(title) <= left {
+		t.Fatal("test title must be wider than the description pane")
 	}
+	d.wants(title)
+	preview := slices.Clone(d.m.previewHeader)
+	if len(preview) < 3 || strings.TrimSpace(ansi.Strip(preview[0])) != title ||
+		strings.TrimSpace(preview[1]) != "" ||
+		!strings.Contains(ansi.Strip(preview[2]), "APP-1  Story  To Do  Alice") {
+		t.Fatalf("expected the full-width title, a blank row, then metadata: %q", preview)
+	}
+	d.check()
+	d.press("enter")
+	if !slices.Equal(preview, d.m.previewHeader) {
+		t.Fatalf("preview and reader rendered different ticket headings:\n%q\n%q", preview, d.m.previewHeader)
+	}
+	d.check()
 }

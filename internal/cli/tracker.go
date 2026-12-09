@@ -37,13 +37,13 @@ func tracker(ctx context.Context, e env) (int, error) {
 		return 2, err
 	}
 	interactive := v.color && isTerminal(os.Stdin) && isTerminal(v.out)
-	if interactive || view.inbox {
+	if view.inbox() || interactive && (inboxPollingEnabled(settings)) {
 		e.inboxSettings, err = workfile.ReadInboxSettings(e.w)
 		if err != nil {
 			return 2, err
 		}
 	}
-	if !interactive && view.inbox {
+	if !interactive && view.inbox() {
 		return trackerInboxReport(ctx, e)
 	}
 	if interactive {
@@ -75,27 +75,19 @@ func tracker(ctx context.Context, e env) (int, error) {
 	if view.attention() != "" {
 		who := readActionIdentities(ctx, e, me).who
 		base := arrangeTickets(all, e.w.Policy, view, me)
-		checked, total, unclear := 0, 0, 0
+		sample := checkTrackerSample(ctx, e, base)
+		unclear := 0
 		var matched []workfile.Listing
-		for _, ticket := range base {
-			if e.w.Policy.Transitions[ticket.State].End {
-				continue
-			}
-			total++
-			if checked >= trackerCheckBatch {
-				continue
-			}
-			assessment, err := readPolicy(ctx, e, ticket.Key)
-			checked++
+		for _, check := range sample {
 			state := workfile.AttentionUnknown
-			if err == nil {
-				state = e.w.NextActions(assessment, who).State
+			if check.err == nil {
+				state = e.w.NextActions(check.assessment, who).State
 			}
 			if state == workfile.AttentionUnknown {
 				unclear++
 			}
 			if string(state) == view.attention() {
-				matched = append(matched, ticket)
+				matched = append(matched, check.ticket)
 			}
 		}
 		if len(matched) == 0 {
@@ -104,7 +96,7 @@ func tracker(ctx context.Context, e env) (int, error) {
 		} else {
 			printTickets(v, e.w, matched)
 		}
-		v.wrap(fmt.Sprintf("Checked %d of %d active tickets; %d have unavailable evidence or unclear ownership. This is a sample when tickets remain unchecked.", checked, total, unclear), ticketIndent)
+		v.wrap(fmt.Sprintf("Checked %d of %d active tickets; %d have unavailable evidence or unclear ownership. This is a sample when tickets remain unchecked.", len(sample), lenActiveTickets(e.w, base), unclear), ticketIndent)
 		return 0, nil
 	}
 	printTickets(v, e.w, arrangeTickets(all, e.w.Policy, view, me))
@@ -114,7 +106,6 @@ func tracker(ctx context.Context, e env) (int, error) {
 // ticketView is one tab: everything when empty, the person's work with me, or
 // one state of the pipeline.
 type ticketView struct {
-	inbox  bool
 	me     bool
 	state  string
 	custom *workfile.TrackerView
@@ -132,9 +123,21 @@ func ticketViews(p workfile.Policy, settings workfile.TrackerSettings) []ticketV
 	}
 	for i := range settings.Views {
 		custom := &settings.Views[i]
-		views = append(views, ticketView{me: custom.Filter.Assignee == "me" || custom.Layout == "board" && custom.Filter.Assignee == "", custom: custom})
+		view := ticketView{custom: custom}
+		view.me = !view.inbox() && (custom.Filter.Assignee == "me" || view.board() && custom.Filter.Assignee == "")
+		views = append(views, view)
 	}
 	return views
+}
+
+func (v ticketView) inbox() bool { return v.custom != nil && v.custom.Layout == "inbox" }
+
+func inboxPollingEnabled(settings workfile.TrackerSettings) bool {
+	return boardActivityEnabled(settings) || slices.ContainsFunc(settings.Views, func(v workfile.TrackerView) bool { return v.Layout == "inbox" })
+}
+
+func boardActivityEnabled(settings workfile.TrackerSettings) bool {
+	return slices.ContainsFunc(settings.Views, func(v workfile.TrackerView) bool { return v.Layout == "board" && v.Activity })
 }
 
 // pickView is the view to start on, from --view. State names come from the
@@ -147,10 +150,7 @@ func pickView(o options, p workfile.Policy, settings workfile.TrackerSettings) (
 	if name == "" {
 		name = "all"
 	}
-	if name == "inbox" {
-		return ticketView{inbox: true}, nil
-	}
-	choices := []string{"inbox"}
+	var choices []string
 	for _, v := range ticketViews(p, settings) {
 		id := "all"
 		switch {
@@ -170,9 +170,6 @@ func pickView(o options, p workfile.Policy, settings workfile.TrackerSettings) (
 }
 
 func (v ticketView) label() string {
-	if v.inbox {
-		return "Inbox"
-	}
 	if v.custom != nil {
 		return clean(v.custom.Title)
 	}

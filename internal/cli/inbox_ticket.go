@@ -89,7 +89,7 @@ func (m *inboxModel) ticketPane() workfilePane {
 		v: m.e.view, t: theme, panelTheme: newTheme(theme.color, m.e.view.laneBackground()),
 		policy: m.e.w.Policy, assessment: t.read.policy, actions: t.actions,
 		pending: !t.read.policyDone(), err: t.read.policyErr, width: previewTextWidth(m.renderWidth()),
-		focusPR: t.row.PRURL, now: m.now(), flow: m.workflow.picture,
+		focusPR: t.row.PRURL, flow: m.workflow.picture,
 	}
 }
 
@@ -178,7 +178,7 @@ func (m *inboxModel) fillTicket() {
 	width := m.renderWidth()
 	pane := m.ticketPane()
 	preview := ticketPreview{
-		v: pane.v, t: pane.t, panelTheme: pane.panelTheme, width: width, now: pane.now,
+		v: pane.v, t: pane.t, panelTheme: pane.panelTheme, width: width, now: m.now(),
 		showComments: true,
 	}
 	lines := fit(pane.t.bold(clean(t.item.Title)), "", "", preview.textWidth())

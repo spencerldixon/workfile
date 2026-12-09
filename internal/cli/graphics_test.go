@@ -256,9 +256,14 @@ func TestTicketsReplaceImagesOnResize(t *testing.T) {
 }
 
 func TestTicketsDrawLargeTitlesWhereTheyFit(t *testing.T) {
-	d := graphicTickets(t, trackerSource(), 100, 60)
-	if d.m.titles["APP-1"] == nil || !strings.ContainsRune(d.pane(), kitty.Placeholder) {
-		t.Fatalf("no title image:\n%s", d.pane())
+	d := graphicTickets(t, trackerSource(), 140, 60)
+	title := d.m.titles["APP-1"]
+	if title == nil || title.width != trackerPaneWidth(140) ||
+		len(d.m.previewHeader) <= title.rows || !strings.ContainsRune(d.m.previewHeader[0], kitty.Placeholder) {
+		t.Fatalf("no full-width title image above the metadata:\n%s", d.screen())
+	}
+	if strings.TrimSpace(d.m.previewHeader[title.rows]) != "" {
+		t.Fatalf("expected a blank row after the title image:\n%s", d.screen())
 	}
 	if strings.Contains(d.pane(), "Fix redirect loop") {
 		t.Fatalf("the title is drawn twice:\n%s", d.pane())

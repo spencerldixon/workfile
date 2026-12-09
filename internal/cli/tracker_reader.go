@@ -19,42 +19,50 @@ func (m *trackerModel) fill(top bool) {
 	heading, body, policy := m.ticketContent()
 	left, right := m.columns()
 	height := max(1, m.height-m.topRows()-m.listRows()-1-trackerFooterRows)
-	m.readerHeader = nil
+	if m.onTicket {
+		height = max(1, m.height-trackerHeaderRows-trackerFooterRows)
+	}
+	m.previewHeader = nil
 
 	var lines []string
-	switch {
-	case m.onTicket:
-		height = max(1, m.height-trackerHeaderRows-trackerFooterRows)
-		header := ticketLines([]ticketBlock{heading}, left, ticketIndent)
+	if !m.onTicket && right == 0 {
+		lines = ticketLines(append([]ticketBlock{heading}, policy...), left, trackerInset)
+		if len(lines) > 0 {
+			lines = lines[1:]
+		}
 		bodyLines := ticketLines(body, left, trackerInset)
-		if len(header) > 0 {
-			// Move the section gap into the pinned heading so it stays on scroll.
+		if len(policy) > 0 && len(bodyLines) > 0 {
+			lines = append(lines, m.t.dim(strings.Repeat("─", left)))
+			bodyLines = bodyLines[1:]
+		}
+		lines = append(lines, bodyLines...)
+		policy = nil
+	} else {
+		lines = ticketLines(body, left, trackerInset)
+		if header := ticketLines([]ticketBlock{heading}, m.width, trackerInset); len(header) > 0 {
+			// Move the section gap below the heading so it stays on scroll.
 			header = append(header[1:], "")
 			if right == 0 {
 				header = append(header, m.t.dim(strings.Repeat("─", left)))
 			}
-			if len(bodyLines) > 0 {
-				bodyLines = bodyLines[1:]
+			pinned := min(len(header), max(0, height-2))
+			if pinned < len(header) && right > 0 {
+				// A short viewport can scroll the heading with the ticket.
+				item, _ := m.selected()
+				heading = m.previewRenderer().identity(item, left)
+				lines = ticketLines(append([]ticketBlock{heading}, body...), left, trackerInset)
+			} else {
+				m.previewHeader = header[:pinned]
+				height -= pinned
+				if len(lines) > 0 {
+					lines = lines[1:]
+				}
+				lines = append(header[pinned:], lines...)
 			}
 		}
-		// On very short terminals, leave room to scroll through the rest of
-		// the heading as part of the ticket.
-		pinned := min(len(header), max(0, height-2))
-		m.readerHeader = header[:pinned]
-		height -= pinned
-		lines = append(header[pinned:], bodyLines...)
 		if right == 0 {
 			right = left
 		}
-	case right == 0:
-		lines = ticketLines(append([]ticketBlock{heading}, policy...), left, trackerInset)
-		if len(policy) > 0 && len(body) > 0 {
-			lines = append(lines, m.t.dim(strings.Repeat("─", left)))
-		}
-		lines = append(lines, ticketLines(body, left, trackerInset)...)
-		policy = nil
-	default:
-		lines = ticketLines(append([]ticketBlock{heading}, body...), left, trackerInset)
 	}
 
 	m.pane.SetWidth(left)
@@ -62,7 +70,12 @@ func (m *trackerModel) fill(top bool) {
 	m.pane.SetContentLines(lines)
 	m.side.SetWidth(right)
 	m.side.SetHeight(height)
-	m.side.SetContentLines(ticketLines(policy, right, trackerInset))
+	side := ticketLines(policy, right, trackerInset)
+	if len(m.previewHeader) > 0 && len(side) > 0 {
+		// The pinned heading already provides the gap above both panes.
+		side = side[1:]
+	}
+	m.side.SetContentLines(side)
 	if top {
 		m.pane.GotoTop()
 		m.side.GotoTop()
@@ -115,7 +128,7 @@ func (m *trackerModel) wheel(msg tea.MouseWheelMsg) tea.Cmd {
 	if m.showingBoard() || msg.Y >= m.height-trackerFooterRows {
 		return nil
 	}
-	top := trackerHeaderRows + len(m.readerHeader)
+	top := trackerHeaderRows
 	if !m.onTicket {
 		start := m.topRows()
 		end := start + m.listRows()
@@ -124,7 +137,7 @@ func (m *trackerModel) wheel(msg tea.MouseWheelMsg) tea.Cmd {
 		}
 		top = end + 1
 	}
-	if msg.Y < top {
+	if msg.Y < top+len(m.previewHeader) {
 		return nil
 	}
 	left, right := m.columns()

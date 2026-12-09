@@ -39,15 +39,7 @@ func (m *trackerModel) ticketContent() (heading ticketBlock, body, policy []tick
 	if right == 0 {
 		right = left
 	}
-	var statusIcon string
-	var statusStyle lipgloss.Style
-	if preview.t.color {
-		statusIcon, statusStyle = m.statusSignal(item, lipgloss.NewStyle())
-		if statusIcon == "→" {
-			statusIcon = "\uf06e"
-		}
-	}
-	return ticketBlock{lines: preview.identity(item, statusIcon, statusStyle)}, preview.ticketBody(r), panelBlocks(m.paneFor(r, right).sections())
+	return preview.identity(item, m.width), preview.ticketBody(r), panelBlocks(m.paneFor(r, right).sections())
 }
 
 func (m *trackerModel) previewRenderer() ticketPreview {
@@ -121,55 +113,34 @@ func (p ticketPreview) ticketBody(r *ticketRead) []ticketBlock {
 	return blocks
 }
 
-func (p ticketPreview) identity(item ticketItem, statusIcon string, statusStyle lipgloss.Style) []string {
-	width := p.textWidth()
-	key := p.t.bold(p.v.link(clean(item.Key), item.URL))
-	metadata := []ticketMetadata{
-		{item.Type, "\uf02d", lipgloss.NewStyle()},
-		{item.Status, statusIcon, statusStyle},
-		{assigneeName(item.Listing), "\uf007", lipgloss.NewStyle()},
-	}
-	lines := p.metadataLines(key, metadata)
-	if !p.v.hyperlinks() {
-		lines = append(lines, fit(p.t.dim(clean(item.URL)), "", "", width)...)
+func (p ticketPreview) identity(item ticketItem, width int) ticketBlock {
+	width = trackerPaneWidth(width)
+	var lines []string
+	if picture := p.titles[item.Key]; picture != nil && picture.width == width {
+		lines = placeholderRows(picture.picture)
+	} else {
+		lines = fit(p.t.bold(clean(item.Title)), "", "", width)
 	}
 	lines = append(lines, "")
-	if picture := p.titles[item.Key]; picture != nil && picture.width == width {
-		return append(lines, placeholderRows(picture.picture)...)
+
+	fields := []string{p.t.bold(p.v.link(clean(item.Key), item.URL))}
+	if kind := strings.TrimSpace(clean(item.Type)); kind != "" {
+		fields = append(fields, p.t.dim(kind))
 	}
-	return append(lines, fit(p.t.bold(clean(item.Title)), "", "", width)...)
-}
+	if stage := strings.TrimSpace(clean(item.Status)); stage != "" {
+		fields = append(fields, stage)
+	}
+	fields = append(fields, p.t.dim(clean(assigneeName(item.Listing))))
 
-type ticketMetadata struct {
-	value, icon string
-	style       lipgloss.Style
-}
-
-func (p ticketPreview) metadataLines(key string, metadata []ticketMetadata) []string {
-	width := p.textWidth()
+	separator := "  "
 	if !p.t.color {
-		var facts string
-		for _, meta := range metadata {
-			if value := strings.TrimSpace(clean(meta.value)); value != "" {
-				facts += " · " + value
-			}
-		}
-		return fit(key+facts, "", "", width)
+		separator = " · "
 	}
-	line := ansi.Truncate(key, width, "…")
-	var lines []string
-	for _, meta := range metadata {
-		if value := strings.TrimSpace(clean(meta.value)); value != "" {
-			text := meta.style.Render(ansi.Truncate(meta.icon+" "+value, width, "…"))
-			if ansi.StringWidth(line)+ansi.StringWidth(text)+2 > width {
-				lines = append(lines, line)
-				line = text
-			} else {
-				line += "  " + text
-			}
-		}
+	lines = append(lines, fit(strings.Join(fields, separator), "", "", width)...)
+	if url := clean(item.URL); !p.v.hyperlinks() && url != "" {
+		lines = append(lines, fit(p.t.dim(url), "", "", width)...)
 	}
-	return append(lines, line)
+	return ticketBlock{lines: lines}
 }
 
 func (p ticketPreview) blocks(blocks []workfile.Block, width int) []string {

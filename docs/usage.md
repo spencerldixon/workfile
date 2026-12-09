@@ -280,6 +280,7 @@ wf tracker --view review
 Tracker uses the ticket scope from `providers.yml`; it cannot expand that scope.
 By default it opens a list with a ticket preview. Tabs are All, Assigned to me,
 and each stage in workflow order. Configured `views` replace these tabs.
+Add a view with `layout: inbox` to include an Inbox tab.
 `--view` selects a built-in tab or configured view ID.
 Ticket panes have a one-column inset on both sides. On wide screens, this gives
 the vertical divider one column of space on each side.
@@ -330,24 +331,29 @@ combines with view filters and search. It does not fetch another listing.
 
 ### Ticket details and next actions
 
-The reader shows the ticket heading directly below the view tabs. The heading
-and the blank row below it stay in view as you scroll. Ticket type, status and assignee are shown without badges.
-Status uses the same colours as the list: red for blockers, amber for waiting
-or unavailable checks, and green when ready to move. The description and
-comments use separate panels with a blank row between sections. Links are
-underlined in cyan. Inline code and code blocks are magenta in colour mode.
+The ticket title spans the full width above the description and Workfile
+panes. One blank row separates the title from the key, type, tracker stage and
+assignee.
+The stage uses the default text colour. The reader keeps the heading under the
+view tabs as you scroll. The description and comments use separate panels with
+a blank row between sections. Links are
+underlined in cyan and stay clickable when they wrap. Inline code and code
+blocks are magenta in colour mode.
 Comments show newest first unless threaded; replies stay under their parent.
 On wide terminals, a space separates the ticket and Workfile panes.
 Scroll over either pane with the mouse or trackpad. In the reader, Down and
 Page Down continue into Workfile when you reach the end of the ticket. Press
-`w` to switch panes directly at any width. The Workfile pane shows the
-workflow, ticket fixes and one panel per linked PR. Passing requirements are
-omitted. Press a fix's number to open its ticket, PR or failing checks.
+`w` to switch panes directly at any width. The Workfile pane shows ticket fixes
+first, then one panel per linked PR, then the workflow. **Ticket actions (2)**
+counts two fixes that need you on the ticket. **Pull requests (1)** counts one
+linked PR that needs you, even if that PR has several fixes. Both sections stay
+visible when there are no fixes, and the headings omit zero counts. Open a
+fix's ticket, PR or failing checks with its number.
 Refresh with `r` to recheck; fixes disappear only when fresh evidence clears them.
 
 The action column combines policy requirements with operational PR problems,
-such as failed CI, requested changes or merge conflicts. A policy-permitted
-move does not hide outstanding PR work.
+such as failed CI, requested changes or merge conflicts. The workflow can
+show **Can move on** while the cards still list outstanding PR work.
 
 | Action state | Meaning |
 | --- | --- |
@@ -409,14 +415,14 @@ previous data, show an error and retry. List tabs do not poll.
 
 The default action column, any attention filter, or a board layout enables
 background policy checks. Tracker starts with up to 12 active tickets in the
-current view, prioritising the visible page, with at most two background checks
-at once. `n` extends that sample. Selecting a ticket can start its own check.
+current view, prioritising the visible page and checking up to six tickets per
+batch. `n` extends that sample. Selecting a ticket can start its own check.
 
 Background checks read policy facts, which can include description text, but
 not rich previews, comments or images. Those load only when needed for a
-selected ticket. Evidence stays cached for the session until refreshed; the
-preview shows its check time. List `r` refreshes the selected ticket, or the
-bounded sample when the view is empty.
+selected ticket. Evidence stays cached for the session until refreshed.
+In the list, `r` refreshes the selected ticket, or the bounded sample when
+the view is empty.
 
 Attention-filtered views match checked tickets only. A `+` on a tab means
 unchecked work remains. An empty sample does not mean all work is clear.
@@ -433,6 +439,14 @@ See [Configuration: tracker](configuration.md#tracker) for columns, list and
 board views, filters, preview settings and merge rules. No config file is required.
 
 ## Inbox: what wants you now?
+
+Add the following entry to your `tracker.views`.
+
+```yaml
+- id: inbox
+  title: Inbox
+  layout: inbox
+```
 
 ```sh
 wf tracker --view inbox
@@ -485,8 +499,8 @@ See [Configuration: inbox](configuration.md#inbox) for all settings and prompts.
 
 ### How often it reads
 
-Inbox polls in the background while interactive Tracker is open, including
-while List or Board is selected:
+Tracker polls in the background while Inbox or Board activity is enabled,
+including while List or Board is selected:
 
 - Each poll checks which tracked PRs changed, in batches of up to 100. Only
   changed PRs need activity reads. Searches discover open authored PRs and,

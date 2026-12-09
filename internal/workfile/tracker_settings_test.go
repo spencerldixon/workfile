@@ -58,6 +58,23 @@ func TestTrackerSettingsNeedNoFiles(t *testing.T) {
 	}
 }
 
+func TestTrackerSettingsInboxLayoutRequiresAConfiguredView(t *testing.T) {
+	for _, config := range []string{
+		"tracker:\n  default_view: alerts\n",
+		"tracker:\n  default_view: alerts\n  views: [{id: alerts, title: Alerts, layout: inbox}]\n",
+	} {
+		w := trackerWorkspace(t, "", config, "")
+		settings, err := ReadTrackerSettings(w)
+		if strings.Contains(config, "layout: inbox") {
+			if err != nil || settings.DefaultView != "alerts" || len(settings.Views) != 1 || settings.Views[0].Layout != "inbox" {
+				t.Fatalf("configured Inbox layout should be selectable: %+v, %v", settings, err)
+			}
+		} else if err == nil || !strings.Contains(err.Error(), "default_view") {
+			t.Fatalf("an unconfigured tab should fail default view validation: %v", err)
+		}
+	}
+}
+
 func TestTrackerSettingsLayerPrivateOverSharedOverGlobal(t *testing.T) {
 	w := trackerWorkspace(t, `me:
   jira: example-alice

@@ -54,9 +54,12 @@ type inboxDriver struct {
 	saveErr error
 }
 
+var inboxTestView = workfile.TrackerView{ID: "inbox", Title: "Inbox", Layout: "inbox"}
+
 func driveInbox(t *testing.T, s workfile.InboxSettings) *inboxDriver {
 	t.Helper()
 	e := inboxEnv(t, inboxSourceFixture())
+	e.tracker.Views = []workfile.TrackerView{inboxTestView}
 	if s.Poll.Duration == 0 {
 		def, err := workfile.ReadInboxSettings(e.w)
 		if err != nil {

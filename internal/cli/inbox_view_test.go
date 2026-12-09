@@ -165,6 +165,11 @@ func TestInboxOpensTicketAndReturnsToAlert(t *testing.T) {
 	row := m.selected()
 	pane := exampleWorkfilePane(60)
 	work := &m.data.work[1]
+	for i := range pane.actions.Actions {
+		if pane.actions.Actions[i].Target == pane.assessment.Ticket.Key {
+			pane.actions.Actions[i].Target = row.Ticket
+		}
+	}
 	pane.assessment.Ticket.Key = row.Ticket
 	work.Assessment, work.Next = pane.assessment, pane.actions
 	f := m.e.client.(*fakeSource)
@@ -180,8 +185,9 @@ func TestInboxOpensTicketAndReturnsToAlert(t *testing.T) {
 	}
 	for _, width := range []int{40, 60} {
 		d.send(tea.WindowSizeMsg{Width: width, Height: 30})
+		m.ticket.body.GotoTop()
 		screen := inboxScreen(d)
-		for _, want := range []string{row.Ticket, row.PR, "Review", "esc inbox"} {
+		for _, want := range []string{row.Ticket, row.PR, "Ticket actions", "Pull requests", "esc inbox"} {
 			if !strings.Contains(screen, want) {
 				t.Fatalf("missing %q at %d columns:\n%s", want, width, screen)
 			}
@@ -194,7 +200,18 @@ func TestInboxOpensTicketAndReturnsToAlert(t *testing.T) {
 				t.Fatalf("line overflows at %d columns: %q", width, line)
 			}
 		}
+		for range m.ticket.body.TotalLineCount() {
+			if strings.Contains(screen, "Workflow") && strings.Contains(screen, "Review") {
+				break
+			}
+			d.press("down")
+			screen = inboxScreen(d)
+		}
+		if !strings.Contains(screen, "Workflow") || !strings.Contains(screen, "Review") || m.ticket.body.YOffset() == 0 {
+			t.Fatalf("scrolling should reveal the workflow below the action cards at %d columns:\n%s", width, screen)
+		}
 	}
+	m.ticket.body.GotoTop()
 	d.press("pgdown")
 	if m.ticket.body.YOffset() == 0 {
 		t.Fatal("Page Down should scroll the ticket")

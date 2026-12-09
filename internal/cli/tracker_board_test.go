@@ -130,8 +130,10 @@ func TestTrackerBoardNarrowPlainResizeSearchAndPreview(t *testing.T) {
 			t.Fatal("enter did not open preview")
 		}
 		lines := strings.Split(d.screen(), "\n")
-		if !strings.Contains(lines[trackerHeaderRows], d.m.current) {
-			t.Fatalf("ticket identity should start below the tabs:\n%s", strings.Join(lines[:5], "\n"))
+		if !strings.Contains(lines[trackerHeaderRows], "Clear account settings page") ||
+			strings.TrimSpace(lines[trackerHeaderRows+1]) != "" ||
+			!strings.Contains(lines[trackerHeaderRows+2], d.m.current) {
+			t.Fatalf("expected the title below the tabs, a blank row, then the key:\n%s", strings.Join(lines[:5], "\n"))
 		}
 		d.press("esc")
 		if d.m.onTicket {

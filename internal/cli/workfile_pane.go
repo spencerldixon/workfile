@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -23,7 +22,6 @@ type workfilePane struct {
 	width                  int
 	workflow               string
 	focusPR                string
-	checkedAt, now         time.Time
 	pending, ownersPending bool
 	err                    error
 	flow                   *picture // the workflow as an image, when drawn
@@ -51,11 +49,11 @@ func (m *trackerModel) paneFor(r *ticketRead, panel int) workfilePane {
 	p := workfilePane{
 		v: m.v, t: m.t, panelTheme: m.panelTheme, policy: m.e.w.Policy,
 		actions: m.nextActions(m.current), width: trackerPaneWidth(panel),
-		workflow: m.e.tracker.Preview.Workflow, now: m.now(),
-		pending: r == nil || !r.policyDone(), ownersPending: m.whoLoading,
+		workflow: m.e.tracker.Preview.Workflow,
+		pending:  r == nil || !r.policyDone(), ownersPending: m.whoLoading,
 	}
 	if r != nil {
-		p.assessment, p.err, p.checkedAt, p.failed = r.policy, r.policyErr, r.checkedAt, r.failed
+		p.assessment, p.err, p.failed = r.policy, r.policyErr, r.failed
 	}
 	if spec, ok := m.workflowSpec(r); ok {
 		if cached := m.flows[spec]; cached != nil {
@@ -116,52 +114,53 @@ func (m *trackerModel) loadPreviewPictures() tea.Cmd {
 }
 
 func (p workfilePane) sections() [][]string {
-	sections := [][]string{p.where()}
+	var sections [][]string
 	if summary := p.summary(); len(summary) > 0 {
 		sections = append(sections, summary)
 	}
 	if p.pending || p.err != nil || p.assessment == nil {
-		return sections
+		return append(sections, p.where())
 	}
 	groups := p.groups()
 	number := 0
+	ticket := p.assessment.Ticket
+	ticketGroup := paneActionGroup{target: ticket.Key, url: ticket.URL, state: workfile.AttentionDone}
 	if len(groups) > 0 && groups[0].target == p.assessment.Ticket.Key {
-		lines := []string{p.t.bold("Ticket actions")}
-		lines = append(lines, p.actionRows(groups[0], &number, p.width)...)
-		sections = append(sections, lines)
+		ticketGroup = groups[0]
 		groups = groups[1:]
+	} else if p.ownersPending || p.actions.State == workfile.AttentionUnknown || ticket.Error != "" {
+		ticketGroup.state = workfile.AttentionUnknown
 	}
-	if len(groups) > 0 {
-		var records []workfile.Record
-		needsYou := 0
-		for _, group := range groups {
-			records = append(records, group.record)
-			if group.state == workfile.NeedsMe {
-				needsYou++
-			}
-		}
-		title := []string{p.t.bold("Pull requests")}
-		if needsYou > 0 {
-			count := p.t.bad(quantity(needsYou, "PR needs you", "PRs need you"))
-			if ansi.StringWidth(title[0])+ansi.StringWidth(count)+2 <= p.width {
-				title[0] = alignPair(title[0], count, p.width)
-			} else {
-				title = append(title, fit(count, "", "", p.width)...)
-			}
-		}
-		sections = append(sections, title)
-		for _, group := range groups {
-			sections = append(sections, p.prBox(group, records, &number))
+	status, paint := p.ticketActionStatus(ticketGroup.state)
+	card := p.actionCard(ticketGroup, ticketGroup.target, status, paint, &number)
+	sections = append(sections, []string{p.actionHeading("Ticket actions", number)}, card)
+
+	var records []workfile.Record
+	needsYou := 0
+	for _, group := range groups {
+		records = append(records, group.record)
+		if group.state == workfile.NeedsMe {
+			needsYou++
 		}
 	}
-	if !p.checkedAt.IsZero() {
-		layout := "15:04"
-		if p.checkedAt.Format("2006-01-02") != p.now.Format("2006-01-02") {
-			layout = "2 Jan 15:04"
-		}
-		sections = append(sections, fit(p.t.dim("Checked at "+p.checkedAt.Format(layout)+" · r refresh"), "", "", p.width))
+	prHeading := []string{p.actionHeading("Pull requests", needsYou)}
+	if len(groups) == 0 {
+		prHeading = append(prHeading, p.t.dim("No linked pull requests"))
 	}
+	sections = append(sections, prHeading)
+	for _, group := range groups {
+		sections = append(sections, p.prCard(group, records, &number))
+	}
+	sections = append(sections, append([]string{p.t.bold("Workflow")}, p.where()...))
 	return sections
+}
+
+func (p workfilePane) actionHeading(title string, count int) string {
+	heading := p.t.bold(title)
+	if count > 0 {
+		heading += " " + p.t.bad(fmt.Sprintf("(%d)", count))
+	}
+	return heading
 }
 
 func (p workfilePane) where() []string {
@@ -214,7 +213,7 @@ func (p workfilePane) summary() []string {
 	label := p.actions.Summary
 	switch p.actions.State {
 	case workfile.NeedsMe:
-		lines = nil // Personal actions are visible in the ticket and PR panels.
+		return nil // Personal actions are visible in the ticket and PR panels.
 	case workfile.ReadyToMove:
 		if strings.HasPrefix(label, "Move to ") {
 			label = "Move to " + boardStateTitle(strings.TrimPrefix(label, "Move to "))
@@ -224,21 +223,7 @@ func (p workfilePane) summary() []string {
 	case workfile.AttentionDone:
 		label = "Done. No next action."
 	}
-	if len(lines) > 0 {
-		lines = append(lines, fit(p.t.attention(p.actions.State, attentionIcon(p.actions.State, p.t.color)+" "+clean(label)), "", "", p.width)...)
-	}
-	if len(p.actions.Actions) > 0 && p.actions.State != workfile.ReadyToMove && p.actions.State != workfile.AttentionDone {
-		var allowed []string
-		for _, route := range p.assessment.Routes {
-			if !route.Backward && route.Available() {
-				allowed = append(allowed, boardStateTitle(route.To))
-			}
-		}
-		if len(allowed) > 0 {
-			lines = append(lines, fit(p.t.dim("Policy allows → "+strings.Join(allowed, " · → ")+". Unresolved actions remain."), "", "", p.width)...)
-		}
-	}
-	return lines
+	return append(lines, fit(p.t.attention(p.actions.State, attentionIcon(p.actions.State, p.t.color)+" "+clean(label)), "", "", p.width)...)
 }
 
 type paneActionGroup struct {
@@ -312,9 +297,19 @@ func (p workfilePane) groups() []paneActionGroup {
 	return groups
 }
 
-func (p workfilePane) prBox(group paneActionGroup, records []workfile.Record, number *int) []string {
-	const padding = 4
-	width := p.width - padding
+func (p workfilePane) ticketActionStatus(state workfile.AttentionState) (string, func(string) string) {
+	switch state {
+	case workfile.NeedsMe:
+		return "Action needed", p.t.bad
+	case workfile.Waiting:
+		return "Waiting", p.t.warn
+	case workfile.AttentionUnknown:
+		return "Cannot check", p.t.warn
+	}
+	return "No action needed", p.t.good
+}
+
+func (p workfilePane) prCard(group paneActionGroup, records []workfile.Record, number *int) []string {
 	primary, _ := primaryPRAction(group.actions, group.target, group.url)
 	_, status, colour := pullRequestStatus(group.record, primary)
 	paint := p.t.dim
@@ -330,24 +325,38 @@ func (p workfilePane) prBox(group paneActionGroup, records []workfile.Record, nu
 	if group.record.ID != "" {
 		id = shortRecordID(group.record.ID, records)
 	}
+	return p.actionCard(group, id, status, paint, number)
+}
+
+func (p workfilePane) actionCard(group paneActionGroup, id, status string, paint func(string) string, number *int) []string {
+	width := p.width - 4
 	name := p.t.bold(p.v.link(id, group.url))
 	tag := paint(status)
-	lines := []string{alignPair(name, tag, width)}
+	var lines []string
 	if ansi.StringWidth(name)+ansi.StringWidth(tag)+2 > width {
 		lines = append(fit(name, "", "", width), fit(tag, "", "", width)...)
+	} else {
+		lines = []string{alignPair(name, tag, width)}
 	}
 	lines = append(lines, p.actionRows(group, number, width)...)
-	if !p.v.hyperlinks() && group.url != "" {
+	// The ticket URL is already shown with its title in plain output.
+	if group.target != p.assessment.Ticket.Key && !p.v.hyperlinks() && group.url != "" {
 		lines = append(lines, fit(p.t.dim(clean(group.url)), "", "", width)...)
 	}
-	// A left block starts at the cell edge, unlike a centred box-drawing line.
-	border := paint("▎")
-	paddingRow := p.panelTheme.onPanel(border, p.width)
-	box := []string{paddingRow}
-	for _, line := range lines {
-		box = append(box, p.panelTheme.onPanel(border+"  "+line, p.width))
+	if !p.t.color {
+		for i, line := range lines {
+			lines[i] = "  " + line
+		}
+		return lines
 	}
-	return append(box, paddingRow)
+	// The left block starts at the cell edge and carries the card status.
+	border := paint("▎")
+	padding := p.panelTheme.onPanel(border, p.width)
+	card := []string{padding}
+	for _, line := range lines {
+		card = append(card, p.panelTheme.onPanel(border+"  "+line, p.width))
+	}
+	return append(card, padding)
 }
 
 func (p workfilePane) actionRows(group paneActionGroup, number *int, width int) []string {
@@ -364,7 +373,7 @@ func (p workfilePane) actionRows(group paneActionGroup, number *int, width int) 
 		}
 		text := p.actionText(action, group.record)
 		lines = append(lines, fit(p.t.attention(action.State, prefix+text), "", "", width)...)
-		if len(action.Destinations) > 1 {
+		if len(action.Destinations) > 1 || (action.State == workfile.NeedsMe && len(action.Destinations) == 1) {
 			var names []string
 			for _, to := range action.Destinations {
 				names = append(names, boardStateTitle(to))

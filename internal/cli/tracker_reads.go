@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -14,8 +15,13 @@ import (
 // selected ticket. A result is current only while its read is still cached.
 type trackerReads struct {
 	byKey      map[string]*ticketRead
+	batch      *ticketPolicyBatch
 	generation int
 	pause      time.Duration
+}
+
+type ticketPolicyBatch struct {
+	cancel context.CancelFunc
 }
 
 type ticketRead struct {
@@ -55,6 +61,10 @@ type (
 		policy workfile.Assessment
 		err    error
 	}
+	ticketPolicyBatchMsg struct {
+		batch   *ticketPolicyBatch
+		results []ticketPolicyMsg
+	}
 )
 
 func (t *trackerReads) key(read *ticketRead) string {
@@ -87,6 +97,26 @@ func (r *ticketRead) checkPolicy(e env, ticket string) tea.Cmd {
 	}
 }
 
+func (t *trackerReads) checkPolicies(parent context.Context, e env, keys []string) tea.Cmd {
+	reads := make([]*ticketRead, len(keys))
+	for i, key := range keys {
+		reads[i] = t.ensure(parent, key)
+		reads[i].policyStarted = true
+	}
+	ctx, cancel := context.WithCancel(parent)
+	batch := &ticketPolicyBatch{cancel: cancel}
+	t.batch = batch
+	return func() tea.Msg {
+		defer cancel()
+		checks := readPolicies(ctx, e, keys)
+		results := make([]ticketPolicyMsg, len(keys))
+		for i, check := range checks {
+			results[i] = ticketPolicyMsg{reads[i], check.assessment, check.err}
+		}
+		return ticketPolicyBatchMsg{batch, results}
+	}
+}
+
 func (t *trackerReads) selectionChanged(previous string, keepPending bool) {
 	if r := t.byKey[previous]; r != nil && r.pending() && !keepPending {
 		t.discard(previous)
@@ -107,6 +137,10 @@ func (t *trackerReads) discard(ticket string) {
 }
 
 func (t *trackerReads) cancelAll() {
+	if t.batch != nil {
+		t.batch.cancel()
+		t.batch = nil
+	}
 	for _, r := range t.byKey {
 		if r.cancel != nil {
 			r.cancel()
@@ -117,10 +151,8 @@ func (t *trackerReads) cancelAll() {
 func (t *trackerReads) invalidatePolicy(parent context.Context) {
 	// Completed rich previews remain cached, but stale policy evidence does not
 	// keep looking fresh after a sync. New checks use the existing bounded queue.
+	t.cancelAll()
 	for ticket, r := range t.byKey {
-		if r.cancel != nil {
-			r.cancel()
-		}
 		if !r.detailDone() {
 			delete(t.byKey, ticket)
 			continue
@@ -176,12 +208,67 @@ func (t *trackerReads) receivedPolicy(msg ticketPolicyMsg, now time.Time) string
 
 // readPolicy checks one ticket as `wf status TICKET` does.
 func readPolicy(ctx context.Context, e env, ticket string) (workfile.Assessment, error) {
-	read, err := board.Read(ctx, e.w, e.client, board.Query{Keys: []string{ticket}})
+	check := readPolicies(ctx, e, []string{ticket})[0]
+	return check.assessment, check.err
+}
+
+type policyCheck struct {
+	assessment workfile.Assessment
+	err        error
+}
+
+type trackerSampleCheck struct {
+	ticket workfile.Listing
+	policyCheck
+}
+
+func checkTrackerSample(ctx context.Context, e env, tickets []workfile.Listing) []trackerSampleCheck {
+	var sample []trackerSampleCheck
+	for _, ticket := range tickets {
+		if e.w.Policy.Transitions[ticket.State].End {
+			continue
+		}
+		sample = append(sample, trackerSampleCheck{ticket: ticket})
+		if len(sample) == trackerCheckBatch {
+			break
+		}
+	}
+	for group := range slices.Chunk(sample, trackerPolicyBatchSize) {
+		keys := make([]string, len(group))
+		for i, check := range group {
+			keys[i] = check.ticket.Key
+		}
+		for i, check := range readPolicies(ctx, e, keys) {
+			group[i].policyCheck = check
+		}
+	}
+	return sample
+}
+
+// readPolicies returns one check per input key, in the order requested.
+func readPolicies(ctx context.Context, e env, keys []string) []policyCheck {
+	read, err := board.Read(ctx, e.w, e.client, board.Query{Keys: keys})
+	checks := make([]policyCheck, len(keys))
 	if err != nil {
-		return workfile.Assessment{}, err
+		for i, key := range keys {
+			checks[i].err = err
+			// A provider error for one ticket must not hide the others.
+			if len(keys) > 1 && ctx.Err() == nil {
+				checks[i].assessment, checks[i].err = readPolicy(ctx, e, key)
+			}
+		}
+		return checks
 	}
-	if len(read.Missing) > 0 {
-		return workfile.Assessment{}, errors.New(ticket + " is not visible to your account")
+	byKey := make(map[string]workfile.Assessment, len(read.Assessments))
+	for _, assessment := range read.Assessments {
+		byKey[assessment.Ticket.Key] = assessment
 	}
-	return read.Assessments[0], nil
+	for i, key := range keys {
+		if assessment, ok := byKey[key]; ok {
+			checks[i].assessment = assessment
+		} else {
+			checks[i].err = errors.New(key + " is not visible to your account")
+		}
+	}
+	return checks
 }

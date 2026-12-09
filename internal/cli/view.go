@@ -78,8 +78,10 @@ func (v view) canLink(target string) bool {
 
 // terminalLink wraps already styled text. The caller must validate the target.
 func terminalLink(text, target string) string {
-	return "\x1b]8;;" + target + "\x1b\\" + text + "\x1b]8;;\x1b\\"
+	return "\x1b]8;;" + target + "\x1b\\" + text + terminalLinkEnd
 }
+
+const terminalLinkEnd = "\x1b]8;;\x1b\\"
 
 func (v view) hyperlinks() bool { return v.links || v.color }
 

@@ -14,9 +14,9 @@ import (
 // The Assigned to me count is left out until it is known who "me" is.
 func (m *trackerModel) tab(view ticketView, counts bool) string {
 	label := view.label()
-	if view.inbox && m.inbox.data != nil {
+	if view.inbox() && m.inbox.data != nil {
 		label += fmt.Sprintf(" (%d)", len(m.inbox.rows))
-	} else if !view.inbox && counts && (!view.me || m.me != "") {
+	} else if !view.inbox() && counts && (!view.me || m.me != "") {
 		pending := ""
 		if view.attention() != "" {
 			if checked, total := m.checkProgress(view); checked < total || m.whoLoading {
@@ -92,7 +92,7 @@ func (m *trackerModel) navigation() string {
 	// keeps the same labels and counts visible.
 	hasBoard := slices.ContainsFunc(m.views(), ticketView.board)
 	clock := m.syncCaption(syncRoom, hasBoard)
-	if m.shownView().inbox {
+	if m.shownView().inbox() {
 		switch {
 		case m.inbox.loading:
 			clock = "Syncing…"
@@ -101,7 +101,7 @@ func (m *trackerModel) navigation() string {
 		}
 	}
 	tabs := m.tabs(inner - ansi.StringWidth(spinner+clock) - searchRoom - 1)
-	if hasBoard && !m.shownView().board() && !m.shownView().inbox {
+	if hasBoard && !m.shownView().board() && !m.shownView().inbox() {
 		clock = m.syncCaption(syncRoom, false)
 	}
 	right := spinner + ansi.Truncate(clock, syncRoom, "…")

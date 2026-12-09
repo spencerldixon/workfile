@@ -76,6 +76,7 @@ func TestTrackerBoardActivityKeepsHistoryThroughFailedSyncAndReadsInboxReviews(t
 	d.send(poll)
 	d.send(poll)
 	d.wants("APP-1 Charlie approved #1")
+	d.refuses("Inbox")
 	if got := strings.Count(d.screen(), "Charlie approved #1"); got != 1 {
 		t.Fatalf("wanted one review update, got %d", got)
 	}

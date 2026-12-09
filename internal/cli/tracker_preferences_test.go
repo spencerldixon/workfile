@@ -194,8 +194,11 @@ func TestTrackerCommandReadsSharedAndPrivateConfiguration(t *testing.T) {
 			t.Fatal("plain configuration caused extra provider reads")
 		}
 	}
-	if code, _, errOut := invoke(t, trackerSource(), "tracker", "--dir", root, "--view", "all"); code != 2 || !strings.Contains(errOut, "choose inbox, review-queue, all-work, my-work") {
+	if code, _, errOut := invoke(t, trackerSource(), "tracker", "--dir", root, "--view", "all"); code != 2 || !strings.Contains(errOut, "choose review-queue, all-work, my-work") {
 		t.Fatalf("unconfigured built-in tab was selectable: %d %s", code, errOut)
+	}
+	if code, _, errOut := invoke(t, trackerSource(), "tracker", "--dir", root, "--view", "inbox"); code != 2 || !strings.Contains(errOut, "inbox is not a view") {
+		t.Fatalf("Inbox was selectable without an opt-in: %d %s", code, errOut)
 	}
 	write(private, "tracker:\n  default_view: missing\n")
 	f := trackerSource()

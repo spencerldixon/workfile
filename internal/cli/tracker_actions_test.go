@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -8,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"workfile/internal/workfile"
@@ -53,6 +53,14 @@ func TestTrackerActionInboxIsBoundedAndDoesNotReadBackgroundDescriptions(t *test
 	enableInbox(d)
 	if len(f.policyReads) != trackerCheckBatch || len(f.detailReads) != 1 || f.listingReads != 1 {
 		t.Fatalf("unbounded reads: policies %d, descriptions %d, listings %d", len(f.policyReads), len(f.detailReads), f.listingReads)
+	}
+	for _, batches := range [][][]string{f.policyBatches, f.recordBatches} {
+		if len(batches) != 3 || len(batches[0]) != 1 || len(batches[1]) != trackerPolicyBatchSize || len(batches[2]) != trackerPolicyBatchSize-1 {
+			t.Fatalf("want a selected-ticket read followed by two grouped reads, got %v", batches)
+		}
+	}
+	if !slices.Equal(f.branchSearches, []bool{true, true, true}) {
+		t.Fatalf("policy checks dropped branch matching: %v", f.branchSearches)
 	}
 	if got := d.m.nextActions("APP-1"); got.State != workfile.NeedsMe || got.Summary != "Fix failing checks" {
 		t.Fatalf("known operational issue missing: %+v", got)
@@ -127,8 +135,38 @@ func TestTrackerEmptyAttentionViewDoesNotHideUnavailableEvidence(t *testing.T) {
 	d := driveWithSettings(t, f, 100, 30, graphics{}, options{}, s)
 	enableInbox(d)
 	d.wants("3 have unavailable evidence")
-	if len(f.policyReads) != 3 || len(f.detailReads) != 0 {
-		t.Fatal("unavailable evidence retried without an explicit request")
+	if len(f.policyBatches) != 4 || len(f.detailReads) != 0 {
+		t.Fatal("expected one failed batch and one attempt per ticket")
+	}
+}
+
+type failingTrackerRecords struct {
+	*fakeSource
+}
+
+func (f failingTrackerRecords) Records(ctx context.Context, tickets []workfile.Ticket, searchBranches bool) ([]workfile.Ticket, []string, error) {
+	if slices.ContainsFunc(tickets, func(ticket workfile.Ticket) bool { return ticket.Key == "APP-2" }) {
+		return nil, nil, errors.New("PR evidence unavailable")
+	}
+	return f.fakeSource.Records(ctx, tickets, searchBranches)
+}
+
+func TestTrackerPolicyBatchIsolatesUnavailableTickets(t *testing.T) {
+	f := inboxSource(4)
+	d := driveWithSettings(t, f, 120, 30, graphics{}, options{}, boardSettings())
+	f.tickets = slices.DeleteFunc(f.tickets, func(ticket workfile.Ticket) bool { return ticket.Key == "APP-3" })
+	d.m.e.client = failingTrackerRecords{f}
+	enableInbox(d)
+
+	for _, key := range []string{"APP-1", "APP-4"} {
+		if read := d.m.ticketReads.byKey[key]; read.policy == nil || read.policy.Ticket.Key != key {
+			t.Fatalf("%s lost its assessment: %+v", key, read)
+		}
+	}
+	for _, key := range []string{"APP-2", "APP-3"} {
+		if read := d.m.ticketReads.byKey[key]; read.policy != nil || read.policyErr == nil {
+			t.Fatalf("%s should have unavailable evidence: %+v", key, read)
+		}
 	}
 }
 
@@ -144,8 +182,8 @@ func TestTrackerBackgroundPolicySharesReadWithSelectionAndLimitsConcurrency(t *t
 			active++
 		}
 	}
-	if active != trackerCheckWorkers || d.m.pumpChecks() != nil {
-		t.Fatalf("expected %d in-flight workers, got %d", trackerCheckWorkers, active)
+	if active != trackerPolicyBatchSize || d.m.pumpChecks() != nil {
+		t.Fatalf("expected one in-flight batch of %d tickets, got %d", trackerPolicyBatchSize, active)
 	}
 	d.press("down") // APP-2 is already queued; selection must share that check.
 	d.run(cmd)
@@ -157,7 +195,6 @@ func TestTrackerBackgroundPolicySharesReadWithSelectionAndLimitsConcurrency(t *t
 func TestTrackerActionLinksFreshnessAndRefresh(t *testing.T) {
 	f := inboxSource(3)
 	d := driveWithSettings(t, f, 160, 50, graphics{}, options{}, inboxViews())
-	d.m.now = func() time.Time { return time.Date(2026, 1, 2, 12, 34, 0, 0, time.UTC) }
 	enableInbox(d)
 	d.press("p", "c")
 	if !slices.Equal(d.opened, []string{"https://example.com/web/pull/1", "https://example.com/web/pull/1/checks"}) {
@@ -168,7 +205,6 @@ func TestTrackerActionLinksFreshnessAndRefresh(t *testing.T) {
 	if d.m.ticketReads.byKey["APP-1"] == before || slicesCount(f.policyReads, "APP-1") != 2 {
 		t.Fatal("refresh kept stale policy")
 	}
-	d.wants("Checked at 12:34")
 	d.send(ticketPolicyMsg{before, workfile.Assessment{}, nil})
 	if d.m.ticketReads.byKey["APP-1"].policy == nil || d.m.nextActions("APP-1").State != workfile.NeedsMe {
 		t.Fatal("late response replaced refreshed result")

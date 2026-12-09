@@ -121,6 +121,35 @@ func TestTicketDescriptionDistinguishesLinksAndCode(t *testing.T) {
 	}
 }
 
+func TestWrappedCommentLinkExcludesPanelPadding(t *testing.T) {
+	const first = "https://example.com/a-"
+	const rest = "long-path-that-wraps"
+	const url = first + rest
+	detail := workfile.Detail{Comments: []workfile.Comment{{Author: "Alice", Body: []workfile.Block{{
+		Kind: workfile.BlockParagraph,
+		Spans: []workfile.Span{
+			{Text: "Here is a link to the guide: "}, {Text: url, Link: url}, {Text: " for you."},
+		},
+	}}}}}
+	p := ticketPreview{v: view{color: true}, t: newTheme(true, ""), panelTheme: newTheme(true, "48;5;236"), width: 60}
+	rendered := p.sections(p.comments(detail), p.width)
+	var fragments []string
+	for _, line := range strings.Split(rendered, "\n") {
+		_, linked, ok := strings.Cut(line, "\x1b]8;;"+url+"\x1b\\")
+		if !ok {
+			continue
+		}
+		label, _, closed := strings.Cut(linked, terminalLinkEnd)
+		if !closed || !strings.HasSuffix(label, "\x1b[0m\x1b[48;5;236m") {
+			t.Fatalf("underline and hyperlink must close before padding or following text: %q", line)
+		}
+		fragments = append(fragments, ansi.Strip(label))
+	}
+	if len(fragments) != 2 || fragments[0] != first || fragments[1] != rest {
+		t.Fatalf("expected both URL fragments to be clickable, got %q", fragments)
+	}
+}
+
 func TestTicketPreviewSortsOnlyItsCopyOfFlatComments(t *testing.T) {
 	now := time.Now()
 	detail := workfile.Detail{Comments: []workfile.Comment{
